@@ -3,17 +3,17 @@
 
 require_relative '../helpers'
 
-require 'pg'
+require 'ysql'
 
 
-describe PG::TypeMapByClass do
+describe YSQL::TypeMapByClass do
 
-	let!(:textenc_int){ PG::TextEncoder::Integer.new(name: 'INT4', oid: 23).freeze }
-	let!(:textenc_float){ PG::TextEncoder::Float.new(name: 'FLOAT8', oid: 701).freeze }
-	let!(:textenc_string){ PG::TextEncoder::String.new(name: 'TEXT', oid: 25).freeze }
-	let!(:binaryenc_int){ PG::BinaryEncoder::Int8.new(name: 'INT8', oid: 20, format: 1).freeze }
+	let!(:textenc_int){ YSQL::TextEncoder::Integer.new(name: 'INT4', oid: 23).freeze }
+	let!(:textenc_float){ YSQL::TextEncoder::Float.new(name: 'FLOAT8', oid: 701).freeze }
+	let!(:textenc_string){ YSQL::TextEncoder::String.new(name: 'TEXT', oid: 25).freeze }
+	let!(:binaryenc_int){ YSQL::BinaryEncoder::Int8.new(name: 'INT8', oid: 20, format: 1).freeze }
 	let!(:pass_through_type) do
-		type = Class.new(PG::SimpleEncoder) do
+		type = Class.new(YSQL::SimpleEncoder) do
 			def encode(*v)
 				v.inspect
 			end
@@ -25,7 +25,7 @@ describe PG::TypeMapByClass do
 	end
 
 	let!(:tm) do
-		tm = PG::TypeMapByClass.new
+		tm = YSQL::TypeMapByClass.new
 		tm[Integer] = binaryenc_int
 		tm[Float] = textenc_float
 		tm[Symbol] = pass_through_type
@@ -33,7 +33,7 @@ describe PG::TypeMapByClass do
 	end
 
 	let!(:tm_writable) do
-		tm_writable = PG::TypeMapByClass.new
+		tm_writable = YSQL::TypeMapByClass.new
 		tm.coders.each do |k, v|
 			tm_writable[k] = v
 		end
@@ -45,9 +45,9 @@ describe PG::TypeMapByClass do
 	end
 
 	let!(:derived_tm) do
-		tm = Class.new(PG::TypeMapByClass) do
+		tm = Class.new(YSQL::TypeMapByClass) do
 			def array_type_map_for(value)
-				PG::TextEncoder::Array.new name: '_INT4', oid: 1007, elements_type: PG::TextEncoder::Integer.new
+				YSQL::TextEncoder::Array.new name: '_INT4', oid: 1007, elements_type: YSQL::TextEncoder::Integer.new
 			end
 		end.new
 		tm[Integer] = proc{|value| textenc_int }
@@ -57,7 +57,7 @@ describe PG::TypeMapByClass do
 	end
 
 	it "should deny changes when frozen" do
-		expect{ tm.default_type_map = PG::TypeMapByClass.new }.to raise_error(FrozenError)
+		expect{ tm.default_type_map = YSQL::TypeMapByClass.new }.to raise_error(FrozenError)
 		expect{ tm[Integer] = nil }.to raise_error(FrozenError)
 	end
 
@@ -95,10 +95,10 @@ describe PG::TypeMapByClass do
 	end
 
 	it "forwards query param conversions to the #default_type_map" do
-		tm1 = PG::TypeMapByColumn.new( [textenc_int, nil, nil] )
+		tm1 = YSQL::TypeMapByColumn.new([textenc_int, nil, nil] )
 
-		tm2 = PG::TypeMapByClass.new
-		tm2[Integer] = PG::TextEncoder::Integer.new name: 'INT2', oid: 21
+		tm2 = YSQL::TypeMapByClass.new
+		tm2[Integer] = YSQL::TextEncoder::Integer.new name: 'INT2', oid: 21
 		tm2.default_type_map = tm1
 
 		res = @conn.exec_params( "SELECT $1, $2, $3::TEXT", ['1', 2, 3], 0, tm2 )

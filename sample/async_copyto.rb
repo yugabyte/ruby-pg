@@ -1,12 +1,12 @@
 # -*- ruby -*-
 
-require 'pg'
+require 'ysql'
 require 'stringio'
 
 # Using COPY asynchronously
 
 $stderr.puts "Opening database connection ..."
-conn = PG.connect( :dbname => 'test' )
+conn = YSQL.connect(:dbname => 'test' )
 conn.setnonblocking( true )
 
 socket = conn.socket_io

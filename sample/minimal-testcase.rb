@@ -1,13 +1,13 @@
 # -*- ruby -*-
 
-require 'pg'
+require 'ysql'
 
-conn = PG.connect( :dbname => 'test' )
+conn = YSQL.connect(:dbname => 'test' )
 $stderr.puts '---',
 	RUBY_DESCRIPTION,
-	PG.version_string( true ),
+	YSQL.version_string(true ),
 	"Server version: #{conn.server_version}",
-	"Client version: #{PG.library_version}",
+	"Client version: #{YSQL.library_version}",
 	'---'
 
 result = conn.exec( "SELECT * from pg_stat_activity" )

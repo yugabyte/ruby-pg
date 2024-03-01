@@ -332,7 +332,7 @@ pg_s_init_ssl(VALUE self, VALUE do_ssl)
  **************************************************************************/
 
 void
-Init_pg_ext(void)
+Init_ysql_ext(void)
 {
 
 #ifdef HAVE_RB_EXT_RACTOR_SAFE
@@ -346,7 +346,7 @@ Init_pg_ext(void)
 		pg_skip_deprecation_warning = 0;
 	}
 
-	rb_mPG = rb_define_module( "PG" );
+	rb_mPG = rb_define_module( "YSQL" );
 	rb_mPGconstants = rb_define_module_under( rb_mPG, "Constants" );
 
 	/*************************
