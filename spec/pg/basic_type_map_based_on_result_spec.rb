@@ -4,26 +4,26 @@
 require_relative '../helpers'
 
 describe 'Basic type mapping' do
-	describe PG::BasicTypeMapBasedOnResult do
+	describe YSQL::BasicTypeMapBasedOnResult do
 		let!(:basic_type_mapping) do
-			PG::BasicTypeMapBasedOnResult.new(@conn).freeze
+			YSQL::BasicTypeMapBasedOnResult.new(@conn).freeze
 		end
 
 		it "can be initialized with a CoderMapsBundle instead of a connection" do
-			maps = PG::BasicTypeRegistry::CoderMapsBundle.new(@conn).freeze
-			tm = PG::BasicTypeMapBasedOnResult.new(maps)
-			expect( tm.rm_coder(0, 16) ).to be_kind_of(PG::TextEncoder::Boolean)
+			maps = YSQL::BasicTypeRegistry::CoderMapsBundle.new(@conn).freeze
+			tm = YSQL::BasicTypeMapBasedOnResult.new(maps)
+			expect( tm.rm_coder(0, 16) ).to be_kind_of(YSQL::TextEncoder::Boolean)
 			expect( tm.coder_maps_bundle ).to eq(maps)
 		end
 
 		it "can be initialized with a custom type registry" do
-			regi = PG::BasicTypeRegistry.new
-			regi.register_type 1, 'int4', PG::BinaryEncoder::Int8, nil
-			tm = PG::BasicTypeMapBasedOnResult.new(@conn, registry: regi).freeze
+			regi = YSQL::BasicTypeRegistry.new
+			regi.register_type 1, 'int4', YSQL::BinaryEncoder::Int8, nil
+			tm = YSQL::BasicTypeMapBasedOnResult.new(@conn, registry: regi).freeze
 
 			res = @conn.exec_params( "SELECT 123::INT4", [], 1 )
 			tm2 = tm.build_column_map( res )
-			expect( tm2.coders.map(&:class) ).to eq( [PG::BinaryEncoder::Int8] )
+			expect( tm2.coders.map(&:class) ).to eq([YSQL::BinaryEncoder::Int8] )
 		end
 
 		it "should be shareable for Ractor", :ractor do
@@ -33,14 +33,14 @@ describe 'Basic type mapping' do
 		[1, 0].each do |format|
 			it "should be usable with Ractor in format #{format}", :ractor do
 				vals = Ractor.new(@conninfo, format) do |conninfo, format|
-					conn = PG.connect(conninfo)
-					basic_type_mapping = PG::BasicTypeMapBasedOnResult.new(conn)
+					conn = YSQL.connect(conninfo)
+					basic_type_mapping = YSQL::BasicTypeMapBasedOnResult.new(conn)
 					conn.exec( "CREATE TEMP TABLE copytable (t TEXT, i INT, ai INT[])" )
 
 					# Retrieve table OIDs per empty result set.
 					res = conn.exec( "SELECT * FROM copytable LIMIT 0", [], format )
 					tm = basic_type_mapping.build_column_map( res )
-					nsp = format==1 ? PG::BinaryEncoder : PG::TextEncoder
+					nsp = format==1 ? YSQL::BinaryEncoder : YSQL::TextEncoder
 					row_encoder = nsp::CopyRow.new type_map: tm
 
 					conn.copy_data( "COPY copytable FROM STDIN WITH (FORMAT #{ format==1 ? "binary" : "text" })", row_encoder ) do |res|
@@ -114,7 +114,7 @@ describe 'Basic type mapping' do
 					# Retrieve table OIDs per empty result set.
 					res = @conn.exec( "SELECT * FROM copytable LIMIT 0", [], format )
 					tm = basic_type_mapping.build_column_map( res )
-					nsp = format==1 ? PG::BinaryEncoder : PG::TextEncoder
+					nsp = format==1 ? YSQL::BinaryEncoder : YSQL::TextEncoder
 					row_encoder = nsp::CopyRow.new type_map: tm
 
 					@conn.copy_data( "COPY copytable FROM STDIN WITH (FORMAT #{ format==1 ? "binary" : "text" })", row_encoder ) do |res|
@@ -133,7 +133,7 @@ describe 'Basic type mapping' do
 					# Retrieve table OIDs per empty result set.
 					res = @conn.exec_params( "SELECT * FROM copytable LIMIT 0", [], format )
 					tm = basic_type_mapping.build_column_map( res )
-					nsp = format==1 ? PG::BinaryEncoder : PG::TextEncoder
+					nsp = format==1 ? YSQL::BinaryEncoder : YSQL::TextEncoder
 					row_encoder = nsp::CopyRow.new type_map: tm
 
 					@conn.copy_data( "COPY copytable FROM STDIN WITH (FORMAT #{ format==1 ? "binary" : "text" })", row_encoder ) do |res|

@@ -53,7 +53,7 @@ context "with a Fiber scheduler", :scheduler do
 				q = Queue.new
 				3.times do
 					Fiber.schedule do
-						conn = PG.connect(@conninfo_gate)
+						conn = YSQL.connect(@conninfo_gate)
 						conn.finish
 						q << true
 					end
@@ -66,12 +66,12 @@ context "with a Fiber scheduler", :scheduler do
 		it "connects with environment variables", :postgresql_12, :unix_socket do
 			skip "requires ruby-3.2" if RUBY_VERSION < "3.2"
 			run_with_scheduler do
-				vars = PG::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
+				vars = YSQL::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
 
 				tmpconn = with_env_vars(PGHOST: "scheduler-localhost", PGPORT: vars[:port], PGDATABASE: vars[:dbname], PGSSLMODE: vars[:sslmode]) do
-					PG.connect
+					YSQL.connect
 				end
-				expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+				expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 				expect( tmpconn.host ).to eq( "scheduler-localhost" )
 				tmpconn.finish
 			end
@@ -83,15 +83,15 @@ context "with a Fiber scheduler", :scheduler do
 		].each do |env_hash, conn_hash|
 			it "connects with #{env_hash.merge(conn_hash)}", :scheduler do
 				run_with_scheduler do
-					vars = PG::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
+					vars = YSQL::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
 
 					serfile = $pg_server.test_dir + "pg_service.conf"
 					ser_hash = { host: "scheduler-localhost", port: vars[:port], dbname: vars[:dbname], sslmode: vars[:sslmode] }.compact
 					File.write(serfile, "[mydb]\n#{ser_hash.map{|k,v| "#{k}=#{v}" }.join("\n") }")
 					tmpconn = with_env_vars(**env_hash, PGSERVICEFILE: serfile) do
-						PG.connect port: vars[:port], **conn_hash
+						YSQL.connect port: vars[:port], **conn_hash
 					end
-					expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+					expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 					expect( tmpconn.host ).to eq( "scheduler-localhost" )
 					tmpconn.finish
 				end
@@ -101,7 +101,7 @@ context "with a Fiber scheduler", :scheduler do
 		it "can connect with DNS lookup", :scheduler do
 			run_with_scheduler do
 				conninfo = @conninfo_gate.gsub(/(^| )host=\w+/, " host=scheduler-localhost")
-				conn = PG.connect(conninfo)
+				conn = YSQL.connect(conninfo)
 				opt = conn.conninfo.find { |info| info[:keyword] == 'host' }
 				expect( opt[:val] ).to start_with( 'scheduler-localhost' )
 				conn.finish
@@ -111,7 +111,7 @@ context "with a Fiber scheduler", :scheduler do
 
 	it "can reset the connection" do
 		run_with_scheduler do
-			conn = PG.connect(@conninfo_gate)
+			conn = YSQL.connect(@conninfo_gate)
 			conn.exec("SET search_path TO test1")
 			expect( conn.exec("SHOW search_path").values ).to eq( [["test1"]] )
 			conn.reset
@@ -265,7 +265,7 @@ context "with a Fiber scheduler", :scheduler do
 				conn.cancel if notice =~ /foobar/
 			end
 			conn.send_query "do $$ BEGIN RAISE NOTICE 'foobar'; PERFORM pg_sleep(5); END; $$ LANGUAGE plpgsql;"
-			expect{ conn.get_last_result }.to raise_error(PG::QueryCanceled)
+			expect{ conn.get_last_result }.to raise_error(YSQL::QueryCanceled)
 			expect( Time.now - start ).to be < 4.9
 		end
 	end
@@ -283,8 +283,8 @@ context "with a Fiber scheduler", :scheduler do
 		run_with_scheduler do |conn|
 			# ping doesn't trigger the scheduler, but runs in a second thread.
 			# This is why @conninfo is used instead of @conninfo_gate
-			ping = PG::Connection.ping(@conninfo)
-			expect( ping ).to eq( PG::PQPING_OK )
+			ping = YSQL::Connection.ping(@conninfo)
+			expect( ping ).to eq(YSQL::PQPING_OK )
 		end
 	end
 
@@ -296,7 +296,7 @@ context "with a Fiber scheduler", :scheduler do
 				conn.pipeline_sync
 			end
 			1000.times do
-				expect( conn.get_result.result_status ).to eq( PG::PGRES_PIPELINE_SYNC )
+				expect( conn.get_result.result_status ).to eq(YSQL::PGRES_PIPELINE_SYNC )
 			end
 			expect( conn.get_result ).to be_nil
 			expect( conn.get_result ).to be_nil

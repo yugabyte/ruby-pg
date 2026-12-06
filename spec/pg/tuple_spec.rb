@@ -2,10 +2,10 @@
 # encoding: utf-8
 
 require_relative '../helpers'
-require 'pg'
+require 'ysql'
 
-describe PG::Tuple do
-	let!(:typemap) { PG::BasicTypeMapForResults.new(@conn).freeze }
+describe YSQL::Tuple do
+	let!(:typemap) { YSQL::BasicTypeMapForResults.new(@conn).freeze }
 	let!(:result2x2) { @conn.exec( "VALUES(1, 'a'), (2, 'b')" ).freeze }
 	let!(:result2x2_writable) { @conn.exec( "VALUES(1, 'a'), (2, 'b')" ) }
 	let!(:result2x2sym) { @conn.exec( "VALUES(1, 'a'), (2, 'b')" ).field_names_as(:symbol).freeze }
@@ -29,7 +29,7 @@ describe PG::Tuple do
 
 	describe "new" do
 		it "is not defined" do
-			expect { PG::Tuple.new }.to raise_error(NoMethodError)
+			expect { YSQL::Tuple.new }.to raise_error(NoMethodError)
 		end
 	end
 
@@ -83,14 +83,14 @@ describe PG::Tuple do
 
 		it "casts lazy and caches result" do
 			a = []
-			deco = Class.new(PG::SimpleDecoder) do
+			deco = Class.new(YSQL::SimpleDecoder) do
 				define_method(:decode) do |*args|
 					a << args
 					args.last
 				end
 			end.new
 
-			result2x2_writable.map_types!(PG::TypeMapByColumn.new([deco, deco]))
+			result2x2_writable.map_types!(YSQL::TypeMapByColumn.new([deco, deco]))
 			t = result2x2_writable.tuple(1)
 
 			# cast and cache at first call to [0]
@@ -334,9 +334,9 @@ describe PG::Tuple do
 			r.clear
 
 			# second column should fail
-			expect{ t[1] }.to raise_error(PG::Error)
-			expect{ t.fetch(1) }.to raise_error(PG::Error)
-			expect{ t.fetch("column2") }.to raise_error(PG::Error)
+			expect{ t[1] }.to raise_error(YSQL::Error)
+			expect{ t.fetch(1) }.to raise_error(YSQL::Error)
+			expect{ t.fetch("column2") }.to raise_error(YSQL::Error)
 
 			# first column should succeed
 			expect( t[0] ).to eq( "1" )
@@ -344,7 +344,7 @@ describe PG::Tuple do
 			expect( t.fetch("column1") ).to eq( "1" )
 
 			# should fail due to the second column
-			expect{ t.values }.to raise_error(PG::Error)
+			expect{ t.values }.to raise_error(YSQL::Error)
 		end
 	end
 end

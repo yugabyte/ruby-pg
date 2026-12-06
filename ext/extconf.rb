@@ -12,7 +12,7 @@ if ENV['MAINTAINER_MODE']
 		' -ggdb'
 end
 
-if pgdir = with_config( 'pg' )
+if pgdir = with_config( 'ysql' )
 	ENV['PATH'] = "#{pgdir}/bin" + File::PATH_SEPARATOR + ENV['PATH']
 end
 
@@ -207,7 +207,7 @@ else
 		$stderr.puts "Using config values from %s" % [ pgconfig ]
 		incdir = IO.popen([pgconfig, "--includedir"], &:read).chomp
 		libdir = IO.popen([pgconfig, "--libdir"], &:read).chomp
-		dir_config 'pg', incdir, libdir
+		dir_config 'ysql', incdir, libdir
 
 		# Windows traditionally stores DLLs beside executables, not in libdir
 		dlldir = RUBY_PLATFORM=~/mingw|mswin/ ? IO.popen([pgconfig, "--bindir"], &:read).chomp : libdir
@@ -218,7 +218,7 @@ else
 		end
 
 	else
-		incdir, libdir = dir_config 'pg'
+		incdir, libdir = dir_config 'ysql'
 		dlldir = libdir
 	end
 
@@ -237,7 +237,7 @@ end
 $stderr.puts "Using libpq from #{dlldir}"
 
 File.write("postgresql_lib_path.rb", <<-EOT)
-module PG
+module YSQL
 	POSTGRESQL_LIB_PATH = #{dlldir.inspect}
 end
 EOT
@@ -325,7 +325,7 @@ checking_for "C99 variable length arrays" do
 end
 
 create_header()
-create_makefile( "pg_ext" )
+create_makefile( "ysql_ext" )
 
 if gem_platform
 	# exercise the strip command on native binary gems

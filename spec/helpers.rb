@@ -3,7 +3,7 @@
 require 'pathname'
 require 'rspec'
 require 'shellwords'
-require 'pg'
+require 'ysql'
 require 'openssl'
 require 'fileutils'
 require 'objspace'
@@ -23,7 +23,7 @@ if defined? Ractor
 	end
 end
 
-module PG::TestingHelpers
+module YSQL::TestingHelpers
 
 	### Automatically wrap a transaction around examples that don't disable it.
 	def self::included( mod )
@@ -65,7 +65,7 @@ module PG::TestingHelpers
 					example.run
 				ensure
 					if @conn.respond_to?(:exit_pipeline_mode) &&
-							@conn.pipeline_status != PG::PQ_PIPELINE_OFF
+							@conn.pipeline_status != YSQL::PQ_PIPELINE_OFF
 						@conn.pipeline_sync
 						# Fetch results until two successive nil's
 						loop do
@@ -76,8 +76,8 @@ module PG::TestingHelpers
 						@conn.exit_pipeline_mode
 					end
 					@conn.setnonblocking false
-					@conn.type_map_for_results = PG::TypeMapAllStrings.new
-					@conn.type_map_for_queries = PG::TypeMapAllStrings.new
+					@conn.type_map_for_results = YSQL::TypeMapAllStrings.new
+					@conn.type_map_for_queries = YSQL::TypeMapAllStrings.new
 					@conn.encoder_for_put_copy_data = nil
 					@conn.decoder_for_get_copy_data = nil
 					@conn.exec( 'ROLLBACK' ) unless example.metadata[:without_transaction]
@@ -235,7 +235,7 @@ module PG::TestingHelpers
 		end
 
 		def connect
-			conn = PG.connect( @conninfo )
+			conn = YSQL.connect(@conninfo )
 			conn.set_notice_processor do |message|
 				$stderr.puts( @name + ':' + message ) if $DEBUG
 			end
@@ -494,9 +494,9 @@ module PG::TestingHelpers
 
 		def check_for_problems
 			return "is finished" if @conn.finished?
-			return "has bad status" unless @conn.status == PG::CONNECTION_OK
+			return "has bad status" unless @conn.status == YSQL::CONNECTION_OK
 			return "has bad transaction status (%d)" % [ @conn.transaction_status ] unless
-				@conn.transaction_status.between?( PG::PQTRANS_IDLE, PG::PQTRANS_INTRANS )
+				@conn.transaction_status.between?(YSQL::PQTRANS_IDLE, YSQL::PQTRANS_INTRANS )
 			return "is not usable." unless self.can_exec_query?
 			return nil
 		end
@@ -526,16 +526,16 @@ module PG::TestingHelpers
 	def wait_for_polling_ok(conn, meth = :connect_poll)
 		status = conn.send(meth)
 
-		while status != PG::PGRES_POLLING_OK
-			if status == PG::PGRES_POLLING_READING
+		while status != YSQL::PGRES_POLLING_OK
+			if status == YSQL::PGRES_POLLING_READING
 				select( [conn.socket_io], [], [], 5.0 ) or
 					raise "Asynchronous connection timed out!"
 
-			elsif status == PG::PGRES_POLLING_WRITING
+			elsif status == YSQL::PGRES_POLLING_WRITING
 				select( [], [conn.socket_io], [], 5.0 ) or
 					raise "Asynchronous connection timed out!"
 
-			elsif status == PG::PGRES_POLLING_FAILED
+			elsif status == YSQL::PGRES_POLLING_FAILED
 				break
 			end
 			status = conn.send(meth)
@@ -606,7 +606,7 @@ module PG::TestingHelpers
 			scheduler_setup
 
 			Fiber.schedule do
-				conn = PG.connect(@conninfo_gate)
+				conn = YSQL.connect(@conninfo_gate)
 
 				yield conn
 			ensure
@@ -633,7 +633,7 @@ module PG::TestingHelpers
 	def run_with_gate(timeout=10)
 		thread_with_timeout(timeout) do
 			gate = gate_setup
-			conn = PG.connect(@conninfo_gate)
+			conn = YSQL.connect(@conninfo_gate)
 
 			yield conn, gate
 
@@ -664,7 +664,7 @@ module PG::TestingHelpers
 end
 
 RSpec.configure do |config|
-	config.include( PG::TestingHelpers )
+	config.include(YSQL::TestingHelpers )
 
 	config.run_all_when_everything_filtered = true
 	config.filter_run :focus
@@ -679,16 +679,16 @@ RSpec.configure do |config|
 		config.filter_run_excluding :windows
 	end
 
-	config.filter_run_excluding( :postgresql_12 ) if PG.library_version < 120000
-	config.filter_run_excluding( :postgresql_14 ) if PG.library_version < 140000
-	config.filter_run_excluding( :postgresql_17 ) if PG.library_version < 170000
-	config.filter_run_excluding( :postgresql_18 ) if PG.library_version < 180000
+	config.filter_run_excluding(:postgresql_12 ) if YSQL.library_version < 120000
+	config.filter_run_excluding(:postgresql_14 ) if YSQL.library_version < 140000
+	config.filter_run_excluding(:postgresql_17 ) if YSQL.library_version < 170000
+	config.filter_run_excluding(:postgresql_18 ) if YSQL.library_version < 180000
 	config.filter_run_excluding( :unix_socket ) if RUBY_PLATFORM=~/mingw|mswin/i
 	config.filter_run_excluding( :scheduler ) if !Fiber.respond_to?(:scheduler)
 	config.filter_run_excluding( :ipv6 ) if Addrinfo.getaddrinfo("localhost", nil, nil, :STREAM).size < 2
 	config.filter_run_excluding( :ractor ) if !defined?(Ractor) || (RUBY_PLATFORM =~ /mingw|mswin/i && RUBY_VERSION < "4.1")
 	begin
-		PG.require_bigdecimal_without_warning
+		YSQL.require_bigdecimal_without_warning
 	rescue LoadError
 		config.filter_run_excluding( :bigdecimal )
 	end
@@ -699,7 +699,7 @@ RSpec.configure do |config|
 		ENV['PGHOST'] = 'localhost'
 		ENV['PGPORT'] ||= "23456"
 		port = ENV['PGPORT'].to_i
-		$pg_server = PG::TestingHelpers::PostgresServer.new("specs", port: port)
+		$pg_server = YSQL::TestingHelpers::PostgresServer.new("specs", port: port)
 		$pg_server.create_test_db
 	end
 

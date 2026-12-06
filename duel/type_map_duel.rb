@@ -15,21 +15,21 @@ end
 teardown { @conn.close }
 
 duel "type map: BasicTypeMapForResults, text format" do
-	once { @map = PG::BasicTypeMapForResults.new(@conn) }
+	once { @map = YSQL::BasicTypeMapForResults.new(@conn) }
 	@text.map_types!(@map).values
 end
 
 duel "type map: BasicTypeMapForResults, binary format" do
-	once { @map = PG::BasicTypeMapForResults.new(@conn) }
+	once { @map = YSQL::BasicTypeMapForResults.new(@conn) }
 	@binary.map_types!(@map).values
 end
 
 duel "type map: TypeMapByColumn of text decoders" do
 	once do
-		@map = PG::TypeMapByColumn.new([
-			PG::TextDecoder::Integer.new, nil, PG::TextDecoder::Float.new, PG::TextDecoder::Boolean.new,
-			PG::TextDecoder::TimestampWithoutTimeZone.new, PG::TextDecoder::Date.new,
-			PG::TextDecoder::Array.new(elements_type: PG::TextDecoder::Integer.new),
+		@map = YSQL::TypeMapByColumn.new([
+			YSQL::TextDecoder::Integer.new, nil, YSQL::TextDecoder::Float.new, YSQL::TextDecoder::Boolean.new,
+			YSQL::TextDecoder::TimestampWithoutTimeZone.new, YSQL::TextDecoder::Date.new,
+			YSQL::TextDecoder::Array.new(elements_type: YSQL::TextDecoder::Integer.new),
 		])
 	end
 	@text.map_types!(@map).values
@@ -37,7 +37,7 @@ end
 
 duel "type map: BasicTypeMapForQueries picks encoders for parameters" do
 	once do
-		@map = PG::BasicTypeMapForQueries.new(@conn)
+		@map = YSQL::BasicTypeMapForQueries.new(@conn)
 		@params = [42, "jane@example.com", 3.5, true, nil, Time.utc(2026, 1, 2, 3, 4, 5), [1, 2, 3], %w[a b], 2**40]
 	end
 	@map.query_param_encoders(@params)
@@ -45,7 +45,7 @@ end
 
 duel "type map: embed_params with a BasicTypeMapForQueries" do
 	once do
-		@map = PG::BasicTypeMapForQueries.new(@conn)
+		@map = YSQL::BasicTypeMapForQueries.new(@conn)
 		@params = [42, "O'Brien", 3.5, true, nil, Time.utc(2026, 1, 2, 3, 4, 5), [1, 2, 3]]
 	end
 	@conn.embed_params("SELECT * FROM users WHERE id = $1 AND name = $2 AND score > $3 AND active = $4 " \

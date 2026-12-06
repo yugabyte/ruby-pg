@@ -5,20 +5,20 @@ require_relative '../helpers'
 
 require 'timeout'
 require 'socket'
-require 'pg'
+require 'ysql'
 
 # Work around ruby bug: https://bugs.ruby-lang.org/issues/19562
 ''.encode(Encoding::ISO8859_2)
 ''.encode(Encoding::KOI8_R)
 
-describe PG::Connection do
+describe YSQL::Connection do
 
 	it "should give account about memory usage" do
 		expect( ObjectSpace.memsize_of(@conn) ).to be > DATA_OBJ_MEMSIZE
 	end
 
 	it "should deny changes when frozen" do
-		c = PG.connect(@conninfo).freeze
+		c = YSQL.connect(@conninfo).freeze
 		expect{ c.setnonblocking true }.to raise_error(FrozenError)
 		expect{ c.field_name_type = :symbol  }.to raise_error(FrozenError)
 		expect{ c.set_default_encoding }.to raise_error(FrozenError)
@@ -32,7 +32,7 @@ describe PG::Connection do
 
 	context "Ractor", :ractor do
 		it "shouldn't be shareable for Ractor" do
-			c = PG.connect(@conninfo)
+			c = YSQL.connect(@conninfo)
 			expect{ Ractor.make_shareable(c) }.to raise_error(Ractor::Error, /PG::Connection/)
 		ensure
 			c&.finish
@@ -40,7 +40,7 @@ describe PG::Connection do
 
 		it "should be usable with Ractor" do
 			vals = Ractor.new(@conninfo) do |conninfo|
-				conn = PG.connect(conninfo)
+				conn = YSQL.connect(conninfo)
 				conn.setnonblocking true
 				conn.setnonblocking false
 				conn.exec("SELECT 123").values
@@ -53,7 +53,7 @@ describe PG::Connection do
 
 		it "connects using 7 arguments in a Ractor" do
 			vals = Ractor.new(@port) do |port|
-				PG.connect( 'localhost', port, nil, nil, :test, nil, nil ) do |conn|
+				YSQL.connect( 'localhost', port, nil, nil, :test, nil, nil ) do |conn|
 					conn.exec("SELECT 234").values
 				end
 			end.value
@@ -68,13 +68,13 @@ describe PG::Connection do
 		end
 
 		it "should tell about finished connection" do
-			conn = PG.connect(@conninfo)
+			conn = YSQL.connect(@conninfo)
 			conn.finish
 			expect( conn.inspect ).to match(/<PG::Connection:[0-9a-fx]+ finished>/)
 		end
 
 		it "should tell about connection status" do
-			conn = PG::Connection.connect_start(@conninfo)
+			conn = YSQL::Connection.connect_start(@conninfo)
 			expect( conn.inspect ).to match(/ status=CONNECTION_STARTED/)
 		end
 
@@ -99,22 +99,22 @@ describe PG::Connection do
 		end
 
 		it "should tell about non default type_map_for_results" do
-			@conn.type_map_for_results = PG::TypeMapByColumn.new([])
+			@conn.type_map_for_results = YSQL::TypeMapByColumn.new([])
 			expect( @conn.inspect ).to match(/ type_map_for_results=#<PG::TypeMapByColumn:[0-9a-fx]+>/)
 		end
 
 		it "should tell about non default type_map_for_queries" do
-			@conn.type_map_for_queries = PG::TypeMapByColumn.new([])
+			@conn.type_map_for_queries = YSQL::TypeMapByColumn.new([])
 			expect( @conn.inspect ).to match(/ type_map_for_queries=#<PG::TypeMapByColumn:[0-9a-fx]+>/)
 		end
 
 		it "should tell about encoder_for_put_copy_data" do
-			@conn.encoder_for_put_copy_data = PG::TextEncoder::CopyRow.new
+			@conn.encoder_for_put_copy_data = YSQL::TextEncoder::CopyRow.new
 			expect( @conn.inspect ).to match(/ encoder_for_put_copy_data=#<PG::TextEncoder::CopyRow:[0-9a-fx]+>/)
 		end
 
 		it "should tell about decoder_for_get_copy_data" do
-			@conn.decoder_for_get_copy_data = PG::TextDecoder::CopyRow.new
+			@conn.decoder_for_get_copy_data = YSQL::TextDecoder::CopyRow.new
 			expect( @conn.inspect ).to match(/ decoder_for_get_copy_data=#<PG::TextDecoder::CopyRow:[0-9a-fx]+>/)
 		end
 	end
@@ -145,7 +145,7 @@ describe PG::Connection do
 		end
 
 		it "can parse connection info strings kind of key=value" do
-			ar = PG::Connection.conninfo_parse("user=auser  host=somehost  port=3334 dbname=db")
+			ar = YSQL::Connection.conninfo_parse("user=auser  host=somehost  port=3334 dbname=db")
 			expect( ar ).to be_kind_of( Array )
 			expect( ar.first ).to be_kind_of( Hash )
 			expect( ar.map{|a| a[:keyword] } ).to include( "dbname", "user", "password", "port" )
@@ -153,7 +153,7 @@ describe PG::Connection do
 		end
 
 		it "can parse connection info strings kind of URI" do
-			ar = PG::Connection.conninfo_parse("postgresql://auser@somehost:3334/db")
+			ar = YSQL::Connection.conninfo_parse("postgresql://auser@somehost:3334/db")
 			expect( ar ).to be_kind_of( Array )
 			expect( ar.first ).to be_kind_of( Hash )
 			expect( ar.map{|a| a[:keyword] } ).to include( "dbname", "user", "password", "port" )
@@ -161,8 +161,8 @@ describe PG::Connection do
 		end
 
 		it "can parse connection info strings with error" do
-			expect{ PG::Connection.conninfo_parse("host='abc") }.to raise_error(PG::Error, /unterminated quoted string/)
-			expect{ PG::Connection.conninfo_parse("host") }.to raise_error(PG::Error, /missing "=" after/)
+			expect{ YSQL::Connection.conninfo_parse("host='abc") }.to raise_error(YSQL::Error, /unterminated quoted string/)
+			expect{ YSQL::Connection.conninfo_parse("host") }.to raise_error(YSQL::Error, /missing "=" after/)
 		end
 	end
 
@@ -293,7 +293,7 @@ describe PG::Connection do
 		end
 
 		it "sets the fallback_application_name on new connections" do
-			conn_string = PG::Connection.parse_connect_args( 'dbname=test' )
+			conn_string = YSQL::Connection.parse_connect_args( 'dbname=test' )
 
 			conn_name = conn_string[ /application_name='(.*?)'/, 1 ]
 			expect( conn_name ).to include( $0[0..10] )
@@ -302,17 +302,17 @@ describe PG::Connection do
 		end
 
 		it "sets a shortened fallback_application_name on new connections" do
-			old_script_name = PG::Connection.class_eval("PROGRAM_NAME")
+			old_script_name = YSQL::Connection.class_eval("PROGRAM_NAME")
 			begin
 				prg = '/this/is/a/very/long/path/with/many/directories/to/our/beloved/ruby'
-				PG::Connection.class_eval("PROGRAM_NAME=#{prg.inspect}")
-				conn_string = PG::Connection.parse_connect_args( 'dbname=test' )
+				YSQL::Connection.class_eval("PROGRAM_NAME=#{prg.inspect}")
+				conn_string = YSQL::Connection.parse_connect_args( 'dbname=test' )
 				conn_name = conn_string[ /application_name='(.*?)'/, 1 ]
 				expect( conn_name ).to include( prg[0..10] )
 				expect( conn_name ).to include( prg[-10..-1] )
 				expect( conn_name.length ).to be <= 64
 			ensure
-				PG::Connection.class_eval("PROGRAM_NAME=PG.make_shareable(#{old_script_name.inspect})")
+				YSQL::Connection.class_eval("PROGRAM_NAME=PG.make_shareable(#{old_script_name.inspect})")
 			end
 		end
 	end
@@ -320,13 +320,13 @@ describe PG::Connection do
 	context "connect" do
 		it "successfully with connection string" do
 			tmpconn = described_class.connect( @conninfo )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			tmpconn.finish
 		end
 
 		it "using 7 arguments converted to strings" do
 			tmpconn = described_class.connect( 'localhost', @port, nil, nil, :test, nil, nil )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			tmpconn.finish
 		end
 
@@ -335,7 +335,7 @@ describe PG::Connection do
 				:host => 'localhost',
 				:port => @port,
 				:dbname => :test)
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			tmpconn.finish
 		end
 
@@ -345,7 +345,7 @@ describe PG::Connection do
 				:port => @port,
 				:dbname => :test,
 				:keepalives => 1)
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			tmpconn.finish
 		end
 
@@ -369,7 +369,7 @@ describe PG::Connection do
 																		:port => @port,
 																		:dbname => "non-existent")
 					}.to raise_error do |error|
-				expect( error ).to be_an( PG::ConnectionBad )
+				expect( error ).to be_an(YSQL::ConnectionBad )
 				expect( error.message ).to match( /database "non-existent" does not exist/i )
 				expect( error.message.encoding ).to eq( Encoding::BINARY )
 			end
@@ -377,7 +377,7 @@ describe PG::Connection do
 
 		it "raises after 'timeout' and two times 'connection refused'" do
 			with_env_vars(PGHOST: nil) do
-				PG::TestingHelpers::ListenSocket.new do |sock|
+				YSQL::TestingHelpers::ListenSocket.new do |sock|
 					start_time = Time.now
 					expect {
 						described_class.connect(
@@ -386,8 +386,8 @@ describe PG::Connection do
 							connect_timeout: RUBY_PLATFORM=~/mingw|mswin/i ? 5 : 1,
 							dbname: "test")
 					}.to raise_error do |error|
-						expect( error ).to be_an( PG::ConnectionBad )
-						if PG.library_version >= 140000
+						expect( error ).to be_an(YSQL::ConnectionBad )
+						if YSQL.library_version >= 140000
 							expect( error.message ).to match( /127\.0\.0\.1.+#{@port_down}.+(Connection refused|ECONNREFUSED).+127\.0\.0\.1.+#{sock.port}.+timeout expired.+127\.0\.0\.1.+#{@port_down}.+(Connection refused|ECONNREFUSED)/im )
 						end
 					end
@@ -398,7 +398,7 @@ describe PG::Connection do
 		end
 
 		it "times out after 2 * connect_timeout seconds on two connections" do
-			PG::TestingHelpers::ListenSocket.new do |sock|
+			YSQL::TestingHelpers::ListenSocket.new do |sock|
 				start_time = Time.now
 				expect {
 					described_class.connect(
@@ -407,8 +407,8 @@ describe PG::Connection do
 						connect_timeout: RUBY_PLATFORM=~/mingw|mswin/i ? 3 : 1,
 						dbname: "test")
 				}.to raise_error do |error|
-					expect( error ).to be_an( PG::ConnectionBad )
-					if PG.library_version >= 140000
+					expect( error ).to be_an(YSQL::ConnectionBad )
+					if YSQL.library_version >= 140000
 						expect( error.message ).to match( /127\.0\.0\.1.+#{sock.port}.+timeout expired.+127\.0\.0\.1.+#{sock.port}.+timeout expired/im )
 					end
 				end
@@ -418,7 +418,7 @@ describe PG::Connection do
 		end
 
 		it "succeeds with second host after connect_timeout" do
-			PG::TestingHelpers::ListenSocket.new do |sock|
+			YSQL::TestingHelpers::ListenSocket.new do |sock|
 				start_time = Time.now
 				conn = described_class.connect(
 					host: 'localhost,localhost,localhost',
@@ -435,7 +435,7 @@ describe PG::Connection do
 
 		it "times out after connect_timeout when the host name is resolved by libpq" do
 			allow( Addrinfo ).to receive( :getaddrinfo ).and_raise( SocketError, "getaddrinfo: Name or service not known" )
-			PG::TestingHelpers::ListenSocket.new do |sock|
+			YSQL::TestingHelpers::ListenSocket.new do |sock|
 				start_time = Time.now
 				expect {
 					Timeout.timeout(10) do
@@ -445,14 +445,14 @@ describe PG::Connection do
 							connect_timeout: 1,
 							dbname: "test")
 					end
-				}.to raise_error( PG::ConnectionBad, /timeout expired/ )
+				}.to raise_error(YSQL::ConnectionBad, /timeout expired/ )
 				expect( Time.now - start_time ).to be_between(0.9, 10).inclusive
 			end
 		end
 
 		it "succeeds with second host after connect_timeout when the host names are resolved by libpq" do
 			allow( Addrinfo ).to receive( :getaddrinfo ).and_raise( SocketError, "getaddrinfo: Name or service not known" )
-			PG::TestingHelpers::ListenSocket.new do |sock|
+			YSQL::TestingHelpers::ListenSocket.new do |sock|
 				start_time = Time.now
 				conn = Timeout.timeout(10) do
 					described_class.connect(
@@ -470,7 +470,7 @@ describe PG::Connection do
 		end
 
 		it "times out after connect_timeout when hostaddr differs from the form libpq reports" do
-			PG::TestingHelpers::ListenSocket.new do |sock|
+			YSQL::TestingHelpers::ListenSocket.new do |sock|
 				start_time = Time.now
 				expect {
 					Timeout.timeout(10) do
@@ -480,7 +480,7 @@ describe PG::Connection do
 							connect_timeout: 1,
 							dbname: "test")
 					end
-				}.to raise_error( PG::ConnectionBad, /timeout expired/ )
+				}.to raise_error(YSQL::ConnectionBad, /timeout expired/ )
 				expect( Time.now - start_time ).to be_between(0.9, 10).inclusive
 			end
 		end
@@ -488,7 +488,7 @@ describe PG::Connection do
 		context "with multiple PostgreSQL servers", :without_transaction do
 			before :all do
 				@port_ro = @port + 1
-				@dbms = PG::TestingHelpers::PostgresServer.new("read-only",
+				@dbms = YSQL::TestingHelpers::PostgresServer.new("read-only",
 					port: @port_ro,
 					postgresql_conf: "default_transaction_read_only=on"
 				)
@@ -500,12 +500,12 @@ describe PG::Connection do
 
 			it "honors target_session_attrs requirements" do
 				uri = "postgres://localhost:#{@port_ro},localhost:#{@port}/postgres?target_session_attrs=read-write"
-				PG.connect(uri) do |conn|
+				YSQL.connect(uri) do |conn|
 					expect( conn.port ).to eq( @port )
 				end
 
 				uri = "postgres://localhost:#{@port_ro},localhost:#{@port}/postgres?target_session_attrs=any"
-				PG.connect(uri) do |conn|
+				YSQL.connect(uri) do |conn|
 					expect( conn.port ).to eq( @port_ro )
 				end
 			end
@@ -523,16 +523,16 @@ describe PG::Connection do
 			else
 				/authenti.*testusermd5/i
 			end
-			expect { PG.connect(uri) }.to raise_error(error_match)
+			expect { YSQL.connect(uri) }.to raise_error(error_match)
 
 			uri = "host=::1,::1,127.0.0.1 port=#{@port_down},#{@port},#{@port} dbname=postgres user=testusermd5 password=secret"
-			PG.connect(uri) do |conn|
+			YSQL.connect(uri) do |conn|
 				expect( conn.host ).to eq( "::1" )
 				expect( conn.port ).to eq( @port )
 			end
 
 			uri = "host=::1,::1,127.0.0.1 port=#{@port_down},#{@port_down},#{@port} dbname=postgres user=testusermd5 password=wrong"
-			PG.connect(uri) do |conn|
+			YSQL.connect(uri) do |conn|
 				expect( conn.host ).to eq( "127.0.0.1" )
 				expect( conn.port ).to eq( @port )
 			end
@@ -541,7 +541,7 @@ describe PG::Connection do
 		it "using URI with multiple hosts", :postgresql_12 do
 			uri = "postgres://localhost:#{@port_down},127.0.0.1:#{@port}/test?keepalives=1"
 			tmpconn = described_class.connect( uri )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			expect( tmpconn.port ).to eq( @port )
 			expect( tmpconn.host ).to eq( "127.0.0.1" )
 			expect( tmpconn.hostaddr ).to match( /\A(::1|127\.0\.0\.1)\z/ )
@@ -551,7 +551,7 @@ describe PG::Connection do
 		it "using URI with IPv6 hosts", :postgresql_12, :ipv6 do
 			uri = "postgres://localhost:#{@port},[::1]:#{@port},/test"
 			tmpconn = described_class.connect( uri )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			expect( tmpconn.host ).to eq( "localhost" )
 			expect( tmpconn.hostaddr ).to match( /\A(::1|127\.0\.0\.1)\z/ )
 			tmpconn.finish
@@ -560,19 +560,19 @@ describe PG::Connection do
 		it "using URI with UnixSocket host", :postgresql_12, :unix_socket do
 			uri = "postgres://#{@unix_socket.gsub("/", "%2F")}:#{@port}/test"
 			tmpconn = described_class.connect( uri )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			expect( tmpconn.host ).to eq( @unix_socket )
 			expect( tmpconn.hostaddr ).to eq( "" )
 			tmpconn.finish
 		end
 
 		it "with environment variables" do
-			skip("Is broken before postgresql-12 on Windows") if RUBY_PLATFORM=~/mingw|mswin/ && PG.library_version < 120000
+			skip("Is broken before postgresql-12 on Windows") if RUBY_PLATFORM=~/mingw|mswin/ && YSQL.library_version < 120000
 
 			tmpconn = with_env_vars(PGHOST: "localhost", PGPORT: @port, PGDATABASE: "test") do
 				described_class.connect
 			end
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			expect( tmpconn.host ).to eq( "localhost" )
 			tmpconn.finish
 		end
@@ -581,11 +581,11 @@ describe PG::Connection do
 			serfile = $pg_server.test_dir + "pg_service.conf"
 			File.write(serfile, "[mydb]\nuser=invalid\nport=#{@port_down}")
 			tmpconn = with_env_vars(PGSERVICEFILE: serfile, PGUSER: "invalid", PGPORT: @port_down) do
-				c = PG.connect service: "mydb", host: "localhost", user: @user, port: @port, dbname: "test"
+				c = YSQL.connect service: "mydb", host: "localhost", user: @user, port: @port, dbname: "test"
 				c.reset
 			end
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
-			expect( tmpconn.conninfo_hash[:service] ).to eq( "mydb" ) if PG.library_version >= 150000
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
+			expect( tmpconn.conninfo_hash[:service] ).to eq( "mydb" ) if YSQL.library_version >= 150000
 			expect( tmpconn.port ).to eq( @port )
 			expect( tmpconn.user ).to eq( @user )
 			expect( tmpconn.port ).to eq( @port )
@@ -601,11 +601,11 @@ describe PG::Connection do
 				serfile = $pg_server.test_dir + "pg_service.conf"
 				File.write(serfile, "[mydb]\nuser=#{@user}\n#{ @conninfo.gsub(" ", "\n") }")
 				tmpconn = with_env_vars(PGSERVICEFILE: serfile, PGUSER: "invalid", PGPORT: @port_down) do
-					c = PG.connect service: "mydb", **conn_hash
+					c = YSQL.connect service: "mydb", **conn_hash
 					c.reset
 				end
-				expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
-				expect( tmpconn.conninfo_hash[:service] ).to eq( "mydb" ) if PG.library_version >= 150000
+				expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
+				expect( tmpconn.conninfo_hash[:service] ).to eq( "mydb" ) if YSQL.library_version >= 150000
 				expect( tmpconn.port ).to eq( @port )
 				expect( tmpconn.user ).to eq( @user )
 				tmpconn.finish
@@ -614,7 +614,7 @@ describe PG::Connection do
 
 		it "using Hash with multiple hosts", :postgresql_12 do
 			tmpconn = described_class.connect( host: "#{@unix_socket}xx,127.0.0.1,localhost", port: @port, dbname: "test" )
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			expect( tmpconn.host ).to eq( "127.0.0.1" )
 			expect( tmpconn.hostaddr ).to match( /\A127\.0\.0\.1\z/ )
 			tmpconn.finish
@@ -627,7 +627,7 @@ describe PG::Connection do
 				end
 				klass.send(meth, @conninfo) do |conn|
 					expect( conn ).to be_a_kind_of( klass )
-					expect( conn.myexecute("SELECT 1") ).to be_a_kind_of( PG::Result )
+					expect( conn.myexecute("SELECT 1") ).to be_a_kind_of(YSQL::Result )
 				end
 			end
 		end
@@ -639,7 +639,7 @@ describe PG::Connection do
 			expect( tmpconn ).to be_a( described_class )
 
 			wait_for_polling_ok(tmpconn)
-			expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			tmpconn.finish
 		end
 
@@ -651,7 +651,7 @@ describe PG::Connection do
 				conn = tmpconn
 
 				wait_for_polling_ok(tmpconn)
-				expect( tmpconn.status ).to eq( PG::CONNECTION_OK )
+				expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
 			end
 
 			expect( conn ).to be_finished()
@@ -709,7 +709,7 @@ describe PG::Connection do
 			# Connect with SSL, but use a wrong client cert, so that connection is aborted.
 			# A second connection is then started with a new IO.
 			# And since the pipes above were freed in the concurrent thread above, there is a high chance that it's a lower file descriptor than before.
-			conn = PG.connect( @conninfo + " sslcert=#{$pg_server.ca_file}" )
+			conn = YSQL.connect(@conninfo + " sslcert=#{$pg_server.ca_file}" )
 			expect( conn.ssl_in_use? ).to be_falsey
 
 			# The new connection should work even when the file descriptor has changed.
@@ -725,7 +725,7 @@ describe PG::Connection do
 					Thread.new do
 						Thread.current.report_on_exception = false
 						expect do
-							threaded_conn = PG.connect( @conninfo + " sslcert=#{$pg_server.ca_file}" )
+							threaded_conn = YSQL.connect(@conninfo + " sslcert=#{$pg_server.ca_file}" )
 							threaded_conn.exec("SELECT 1")
 							threaded_conn.close
 						end.not_to raise_error
@@ -736,8 +736,8 @@ describe PG::Connection do
 
 		it "can emit messages in PQsend*, https://github.com/ged/ruby-pg/issues/171", :without_transaction do
 			port_ro = @port + 2
-			@dbms = PG::TestingHelpers::PostgresServer.new("stopping", port: port_ro)
-			pg = PG.connect( host: @dbms.unix_socket, port: port_ro, dbname: "postgres" )
+			@dbms = YSQL::TestingHelpers::PostgresServer.new("stopping", port: port_ro)
+			pg = YSQL.connect(host: @dbms.unix_socket, port: port_ro, dbname: "postgres" )
 			pg.set_notice_processor {}
 			pg.prepare('time_now', 'SELECT current_timestamp')
 
@@ -749,7 +749,7 @@ describe PG::Connection do
 			# This crashed on ruby <= 3.3 due to locking GVL which is already locked.
 			pg.send_query_prepared('time_now')
 			pg.get_result
-		rescue PG::UnableToSend, PG::ConnectionBad
+		rescue YSQL::UnableToSend, YSQL::ConnectionBad
 			# OK, didn't crash
 		end
 
@@ -820,7 +820,7 @@ describe PG::Connection do
 		end
 
 		it "sets nonblocking for the connection only" do
-			co2 = PG.connect(@conninfo)
+			co2 = YSQL.connect(@conninfo)
 			expect( co2.setnonblocking(true) ).to be_nil
 			expect( co2.isnonblocking ).to eq(true)
 			expect( @conn.isnonblocking ).to eq(false)
@@ -915,14 +915,14 @@ describe PG::Connection do
 					while @conn.get_copy_data
 					end
 				end
-			end.to raise_error(PG::QueryCanceled){|err| expect(err).to have_attributes(connection: @conn) }
+			end.to raise_error(YSQL::QueryCanceled){|err| expect(err).to have_attributes(connection: @conn) }
 		end
 	end
 
 	it "raises proper error when sending fails" do
-		sock = PG::TestingHelpers::ListenSocket.new('127.0.0.1') { }
+		sock = YSQL::TestingHelpers::ListenSocket.new('127.0.0.1') { }
 		conn = described_class.connect_start( '127.0.0.1', sock.port, "", "", "me", "xxxx", "somedb" )
-		expect{ conn.exec 'SELECT 1' }.to raise_error(PG::UnableToSend, /no connection/){|err| expect(err).to have_attributes(connection: conn) }
+		expect{ conn.exec 'SELECT 1' }.to raise_error(YSQL::UnableToSend, /no connection/){|err| expect(err).to have_attributes(connection: conn) }
 	end
 
 	it "doesn't leave stale server connections after finish" do
@@ -955,19 +955,19 @@ describe PG::Connection do
 				external_host: 'localhost',
 				external_port: ENV['PGPORT'].to_i,
 				internal_host: "127.0.0.1",
-				internal_port: PG::DEF_PGPORT,
+				internal_port: YSQL::DEF_PGPORT,
 				debug: ENV['PG_DEBUG']=='1')
 
-		PG.connect(host: "localhost",
+		YSQL.connect(host: "localhost",
 				port: "",
 				dbname: "test") do |conn|
-			expect( conn.port ).to eq( PG::DEF_PGPORT )
+			expect( conn.port ).to eq(YSQL::DEF_PGPORT )
 		end
 
-		PG.connect(hostaddr: "127.0.0.1",
+		YSQL.connect(hostaddr: "127.0.0.1",
 				port: nil,
 				dbname: "test") do |conn|
-			expect( conn.port ).to eq( PG::DEF_PGPORT )
+			expect( conn.port ).to eq(YSQL::DEF_PGPORT )
 		end
 
 	rescue Errno::EADDRINUSE, Errno::EACCES, DRb::DRbConnError => err
@@ -981,15 +981,15 @@ describe PG::Connection do
 	end
 
 	it "can set error verbosity" do
-		old = @conn.set_error_verbosity( PG::PQERRORS_TERSE )
+		old = @conn.set_error_verbosity(YSQL::PQERRORS_TERSE )
 		new = @conn.set_error_verbosity( old )
-		expect( new ).to eq( PG::PQERRORS_TERSE )
+		expect( new ).to eq(YSQL::PQERRORS_TERSE )
 	end
 
 	it "can set error context visibility" do
-		old = @conn.set_error_context_visibility( PG::PQSHOW_CONTEXT_NEVER )
+		old = @conn.set_error_context_visibility(YSQL::PQSHOW_CONTEXT_NEVER )
 		new = @conn.set_error_context_visibility( old )
-		expect( new ).to eq( PG::PQSHOW_CONTEXT_NEVER )
+		expect( new ).to eq(YSQL::PQSHOW_CONTEXT_NEVER )
 	end
 
 	let(:expected_trace_output_pre_14) do
@@ -1049,7 +1049,7 @@ describe PG::Connection do
 
 		trace_data = trace_file.read
 
-		if PG.library_version >= 140000
+		if YSQL.library_version >= 140000
 			trace_data.gsub!( /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.\d{6}/, 'TIMESTAMP' )
 
 			expect( trace_data ).to eq( expected_trace_output )
@@ -1072,9 +1072,9 @@ describe PG::Connection do
 		end
 
 		it "should raise an error on a bad connection" do
-			conn = PG::Connection.connect_start( @conninfo )
+			conn = YSQL::Connection.connect_start(@conninfo )
 			conn.finish
-			expect{ conn.server_version }.to raise_error(PG::ConnectionBad)
+			expect{ conn.server_version }.to raise_error(YSQL::ConnectionBad)
 		end
 	end
 
@@ -1084,9 +1084,9 @@ describe PG::Connection do
 		end
 
 		it "should raise an error on a bad connection" do
-			conn = PG::Connection.connect_start( @conninfo )
+			conn = YSQL::Connection.connect_start(@conninfo )
 			conn.finish
-			expect{ conn.protocol_version }.to raise_error(PG::ConnectionBad)
+			expect{ conn.protocol_version }.to raise_error(YSQL::ConnectionBad)
 		end
 	end
 
@@ -1096,9 +1096,9 @@ describe PG::Connection do
 		end
 
 		it "should raise an error on a bad connection" do
-			conn = PG::Connection.connect_start( @conninfo )
+			conn = YSQL::Connection.connect_start(@conninfo )
 			conn.finish
-			expect{ conn.full_protocol_version }.to raise_error(PG::ConnectionBad)
+			expect{ conn.full_protocol_version }.to raise_error(YSQL::ConnectionBad)
 		end
 	end
 
@@ -1108,7 +1108,7 @@ describe PG::Connection do
 			@conn.cancel if notice =~ /foobar/
 		end
 		@conn.send_query "do $$ BEGIN RAISE NOTICE 'foobar'; PERFORM pg_sleep(10); END; $$ LANGUAGE plpgsql;"
-		expect{ @conn.get_last_result }.to raise_error(PG::QueryCanceled){|err| expect(err).to have_attributes(connection: @conn) }
+		expect{ @conn.get_last_result }.to raise_error(YSQL::QueryCanceled){|err| expect(err).to have_attributes(connection: @conn) }
 		expect( Time.now - start ).to be < 9.9
 	end
 
@@ -1142,7 +1142,7 @@ describe PG::Connection do
 			begin
 				@conn.transaction do
 					@conn.exec( "INSERT INTO pie VALUES ('rhubarb'), ('cherry'), ('schizophrenia')" )
-					raise PG::RollbackTransaction
+					raise YSQL::RollbackTransaction
 				end
 
 				res = @conn.exec( "SELECT * FROM pie" )
@@ -1165,7 +1165,7 @@ describe PG::Connection do
 				end
 
 				# if the previous transaction committed, the result should be visible from another conn/transaction
-				@conn2 = PG.connect(@conninfo)
+				@conn2 = YSQL.connect(@conninfo)
 				begin
 					res = @conn2.exec( "SELECT * FROM pie" )
 					expect( res.ntuples ).to eq( 3 )
@@ -1229,10 +1229,10 @@ describe PG::Connection do
 		it "not read past the end of a large object" do
 			@conn.transaction do
 				oid = @conn.lo_create( 0 )
-				fd = @conn.lo_open( oid, PG::INV_READ|PG::INV_WRITE )
+				fd = @conn.lo_open(oid, YSQL::INV_READ|YSQL::INV_WRITE )
 				expect( @conn.lo_write( fd, "foobar" ) ).to eq( 6 )
 				expect( @conn.lo_read( fd, 10 ) ).to be_nil()
-				expect( @conn.lo_lseek( fd, 0, PG::SEEK_SET ) ).to eq( 0 )
+				expect( @conn.lo_lseek(fd, 0, YSQL::SEEK_SET ) ).to eq(0 )
 				expect( @conn.lo_read( fd, 10 ) ).to eq( 'foobar' )
 				expect( @conn.lo_close( fd ) ).to be_nil
 				expect( @conn.lo_unlink( oid ) ).to be_nil
@@ -1251,13 +1251,13 @@ describe PG::Connection do
 			bytes = Random.urandom(512000)
 			oid = conn.lo_creat
 			conn.transaction do
-				fd = conn.lo_open( oid, PG::INV_WRITE )
+				fd = conn.lo_open(oid, YSQL::INV_WRITE )
 				conn.lo_write( fd, bytes )
 				expect( conn.lo_close( fd ) ).to be_nil
 			end
 
 			conn.transaction do
-				fd = conn.lo_open( oid, PG::INV_READ )
+				fd = conn.lo_open(oid, YSQL::INV_READ )
 				bytes2 = conn.lo_read( fd, bytes.bytesize )
 				expect( bytes2 ).to eq( bytes )
 				expect( conn.lo_close( fd ) ).to be_nil
@@ -1297,7 +1297,7 @@ describe PG::Connection do
 				expect( res.nfields ).to eq( num_params )
 				expect( res.values ).to eq( [num_params.times.map(&:to_s)] )
 			end
-		rescue PG::ProgramLimitExceeded
+		rescue YSQL::ProgramLimitExceeded
 			# Stop silently if the server complains about too many params
 		end
 	end
@@ -1435,7 +1435,7 @@ describe PG::Connection do
 	it "yields the result if block is given to exec" do
 		rval = @conn.exec( "select 1234::int as a union select 5678::int as a" ) do |result|
 			values = []
-			expect( result ).to be_kind_of( PG::Result )
+			expect( result ).to be_kind_of(YSQL::Result )
 			expect( result.ntuples ).to eq( 2 )
 			result.each do |tuple|
 				values << tuple['a']
@@ -1474,7 +1474,7 @@ describe PG::Connection do
 		end
 		@conn.sync_put_copy_end
 		res = @conn.get_last_result
-		expect( res.result_status ).to eq( PG::PGRES_COMMAND_OK )
+		expect( res.result_status ).to eq(YSQL::PGRES_COMMAND_OK )
 		@conn.exec( "DROP TABLE IF EXISTS copytable2" )
 	end
 
@@ -1482,7 +1482,7 @@ describe PG::Connection do
 		it "can process #copy_data output queries in text format" do
 			rows = []
 			res2 = @conn.copy_data( "COPY (SELECT 1 UNION ALL SELECT 2) TO STDOUT" ) do |res|
-				expect( res.result_status ).to eq( PG::PGRES_COPY_OUT )
+				expect( res.result_status ).to eq(YSQL::PGRES_COPY_OUT )
 				expect( res.nfields ).to eq( 1 )
 				expect( res.binary_tuples ).to eq( 0 )
 				while row=@conn.get_copy_data
@@ -1490,14 +1490,14 @@ describe PG::Connection do
 				end
 			end
 			expect( rows ).to eq( ["1\n", "2\n"] )
-			expect( res2.result_status ).to eq( PG::PGRES_COMMAND_OK )
+			expect( res2.result_status ).to eq(YSQL::PGRES_COMMAND_OK )
 			expect( @conn ).to still_be_usable
 		end
 
 		it "can process #copy_data output queries in binary format" do
 			rows = []
 			res2 = @conn.copy_data( "COPY (SELECT 1 UNION ALL SELECT 2) TO STDOUT (FORMAT binary)" ) do |res|
-				expect( res.result_status ).to eq( PG::PGRES_COPY_OUT )
+				expect( res.result_status ).to eq(YSQL::PGRES_COPY_OUT )
 				expect( res.nfields ).to eq( 1 )
 				expect( res.binary_tuples ).to eq( 1 )
 				while row=@conn.get_copy_data
@@ -1505,7 +1505,7 @@ describe PG::Connection do
 				end
 			end
 			expect( rows ).to eq( ["PGCOPY\n\xFF\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01".b, "\x00\x01\x00\x00\x00\x04\x00\x00\x00\x02".b, "\xFF\xFF".b] )
-			expect( res2.result_status ).to eq( PG::PGRES_COMMAND_OK )
+			expect( res2.result_status ).to eq(YSQL::PGRES_COMMAND_OK )
 			expect( @conn ).to still_be_usable
 		end
 
@@ -1514,7 +1514,7 @@ describe PG::Connection do
 				@conn.copy_data( "COPY (SELECT 1 UNION ALL SELECT 2) TO STDOUT" ) do |res|
 					@conn.get_copy_data
 				end
-			}.to raise_error(PG::NotAllCopyDataRetrieved, /Not all/){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::NotAllCopyDataRetrieved, /Not all/){|err| expect(err).to have_attributes(connection: @conn) }
 			expect( @conn ).to still_be_usable
 		end
 
@@ -1547,7 +1547,7 @@ describe PG::Connection do
 						while @conn.get_copy_data
 						end
 					end
-				}.to raise_error(PG::Error, /test-error/){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error, /test-error/){|err| expect(err).to have_attributes(connection: @conn) }
 			end
 			expect( @conn ).to still_be_usable
 		end
@@ -1555,13 +1555,13 @@ describe PG::Connection do
 		it "can process #copy_data input queries in text format" do
 			@conn.exec( "CREATE TEMP TABLE copytable (col1 TEXT)" )
 			res2 = @conn.copy_data( "COPY copytable FROM STDOUT" ) do |res|
-				expect( res.result_status ).to eq( PG::PGRES_COPY_IN )
+				expect( res.result_status ).to eq(YSQL::PGRES_COPY_IN )
 				expect( res.nfields ).to eq( 1 )
 				expect( res.binary_tuples ).to eq( 0 )
 				@conn.put_copy_data "1\n"
 				@conn.put_copy_data "2\n"
 			end
-			expect( res2.result_status ).to eq( PG::PGRES_COMMAND_OK )
+			expect( res2.result_status ).to eq(YSQL::PGRES_COMMAND_OK )
 
 			expect( @conn ).to still_be_usable
 
@@ -1573,7 +1573,7 @@ describe PG::Connection do
 		it "can process #copy_data input queries in binary format" do
 			@conn.exec( "CREATE TEMP TABLE copytable (col1 TEXT)" )
 			res2 = @conn.copy_data( "COPY copytable FROM STDOUT (FORMAT binary)" ) do |res|
-				expect( res.result_status ).to eq( PG::PGRES_COPY_IN )
+				expect( res.result_status ).to eq(YSQL::PGRES_COPY_IN )
 				expect( res.nfields ).to eq( 1 )
 				expect( res.binary_tuples ).to eq( 1 )
 				# header and first record ("1")
@@ -1583,7 +1583,7 @@ describe PG::Connection do
 				# trailer
 				@conn.put_copy_data "\xFF\xFF".b
 			end
-			expect( res2.result_status ).to eq( PG::PGRES_COMMAND_OK )
+			expect( res2.result_status ).to eq(YSQL::PGRES_COMMAND_OK )
 
 			expect( @conn ).to still_be_usable
 
@@ -1632,7 +1632,7 @@ describe PG::Connection do
 					@conn.copy_data( "COPY copytable FROM STDOUT" ) do |res|
 						@conn.put_copy_data "xyz\n"
 					end
-				}.to raise_error(PG::Error, /invalid input syntax for .*integer/){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error, /invalid input syntax for .*integer/){|err| expect(err).to have_attributes(connection: @conn) }
 			end
 			expect( @conn ).to still_be_usable
 			@conn.exec( "DROP TABLE IF EXISTS copytable" )
@@ -1660,7 +1660,7 @@ describe PG::Connection do
 				@conn.copy_data( "COPY copytable FROM STDOUT" ) do |res|
 					@conn.exec "SELECT 1"
 				end
-			}.to raise_error(PG::LostCopyState, /another SQL query/){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::LostCopyState, /another SQL query/){|err| expect(err).to have_attributes(connection: @conn) }
 			expect( @conn ).to still_be_usable
 			@conn.exec( "DROP TABLE copytable" )
 		end
@@ -1671,7 +1671,7 @@ describe PG::Connection do
 				@conn.copy_data( "COPY (VALUES(1), (2)) TO STDOUT" ) do |res|
 					@conn.exec "SELECT 3"
 				end
-			}.to raise_error(PG::LostCopyState, /another SQL query/){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::LostCopyState, /another SQL query/){|err| expect(err).to have_attributes(connection: @conn) }
 			expect( @conn ).to still_be_usable
 		end
 
@@ -1687,7 +1687,7 @@ describe PG::Connection do
 			@conn.setnonblocking(true)
 			expect {
 				@conn.copy_data( "COPY copytable FROM STDOUT" )
-			}.to raise_error(PG::NotInBlockingMode){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::NotInBlockingMode){|err| expect(err).to have_attributes(connection: @conn) }
 			@conn.setnonblocking(false)
 		end
 	end
@@ -1768,7 +1768,7 @@ describe PG::Connection do
 
 
 	it "honors the connect_timeout connection parameter" do
-		conn = PG.connect( port: @port, dbname: 'test', connect_timeout: 11 )
+		conn = YSQL.connect(port: @port, dbname: 'test', connect_timeout: 11 )
 		begin
 			expect( conn.conninfo_hash[:connect_timeout] ).to eq( "11" )
 		ensure
@@ -1779,7 +1779,7 @@ describe PG::Connection do
 	it "can connect concurrently in parallel threads" do
 		res = 5.times.map do |idx|
 			Thread.new do
-				PG.connect(@conninfo) do |conn|
+				YSQL.connect(@conninfo) do |conn|
 					[conn.ssl_in_use?, conn.exec("select 82").getvalue(0, 0)]
 				end
 			end
@@ -1831,7 +1831,7 @@ describe PG::Connection do
 			}.to raise_error( TypeError )
 			expect {
 				@conn.encrypt_password( "postgres", "postgres", "invalid" )
-			}.to raise_error( PG::Error, /unrecognized/ )
+			}.to raise_error(YSQL::Error, /unrecognized/ )
 		end
 	end
 
@@ -1876,15 +1876,15 @@ describe PG::Connection do
 
 	it "handles server close while asynchronous connect" do
 		conn = nil
-		PG::TestingHelpers::ListenSocket.new('127.0.0.1') do |sock|
+		YSQL::TestingHelpers::ListenSocket.new('127.0.0.1') do |sock|
 			conn = described_class.connect_start( '127.0.0.1', sock.port, "", "", "me", "xxxx", "somedb" )
-			expect( [PG::PGRES_POLLING_WRITING, PG::CONNECTION_OK] ).to include conn.connect_poll
+			expect( [YSQL::PGRES_POLLING_WRITING, YSQL::CONNECTION_OK] ).to include conn.connect_poll
 			select( nil, [conn.socket_io], nil, 0.2 )
 		end
-		if conn.connect_poll == PG::PGRES_POLLING_READING
+		if conn.connect_poll == YSQL::PGRES_POLLING_READING
 			select( [conn.socket_io], nil, nil, 0.2 )
 		end
-		expect( conn.connect_poll ).to eq( PG::PGRES_POLLING_FAILED )
+		expect( conn.connect_poll ).to eq(YSQL::PGRES_POLLING_FAILED )
 	end
 
 	describe "#discard_results" do
@@ -1914,7 +1914,7 @@ describe PG::Connection do
 		end
 
 		it "returns false on connection failures" do
-			conn = PG.connect(@conninfo)
+			conn = YSQL.connect(@conninfo)
 			conn.send_query("select pg_terminate_backend(pg_backend_pid());")
 			expect( conn.discard_results ).to eq( false )
 		end
@@ -1941,22 +1941,22 @@ describe PG::Connection do
 	end
 
 	it "carries the connection in case of connection errors" do
-		conn = PG.connect(@conninfo)
+		conn = YSQL.connect(@conninfo)
 		expect {
 			conn.exec("select pg_terminate_backend(pg_backend_pid());")
-		}.to raise_error(PG::Error, /connection has been closed|terminating connection|server closed the connection unexpectedly/i){|err| expect(err).to have_attributes(connection: conn) }
+		}.to raise_error(YSQL::Error, /connection has been closed|terminating connection|server closed the connection unexpectedly/i){|err| expect(err).to have_attributes(connection: conn) }
 	end
 
 	it "raises a rescue-able error if #finish is called twice", :without_transaction do
-		conn = PG.connect( @conninfo )
+		conn = YSQL.connect(@conninfo )
 
 		conn.finish
-		expect { conn.finish }.to raise_error( PG::ConnectionBad, /connection is closed/i ){|err| expect(err).to have_attributes(connection: conn) }
+		expect { conn.finish }.to raise_error(YSQL::ConnectionBad, /connection is closed/i ){|err| expect(err).to have_attributes(connection: conn) }
 	end
 
 	it "can use conn.reset to restart the connection" do
 		ios = IO.pipe
-		conn = PG.connect( @conninfo )
+		conn = YSQL.connect(@conninfo )
 
 		# Close the two pipe file descriptors, so that the file descriptor of
 		# newly established connection is probably distinct from the previous one.
@@ -1982,7 +1982,7 @@ describe PG::Connection do
 		expect do
 			conn.reset
 			conn.exec("select 1")
-		end.to raise_error(PG::Error)
+		end.to raise_error(YSQL::Error)
 	end
 
 	it "reset with invalid conninfo doesn't close the connection" do
@@ -1992,15 +1992,15 @@ describe PG::Connection do
 
 
 	it "closes the IO fetched from #socket_io when the connection is closed", :without_transaction do
-		conn = PG.connect( @conninfo )
+		conn = YSQL.connect(@conninfo )
 		io = conn.socket_io
 		conn.finish
 		expect( io ).to be_closed()
-		expect { conn.socket_io }.to raise_error( PG::ConnectionBad, /connection is closed/i ){|err| expect(err).to have_attributes(connection: conn) }
+		expect { conn.socket_io }.to raise_error(YSQL::ConnectionBad, /connection is closed/i ){|err| expect(err).to have_attributes(connection: conn) }
 	end
 
 	it "closes the IO fetched from #socket_io when the connection is reset", :without_transaction do
-		conn = PG.connect( @conninfo )
+		conn = YSQL.connect(@conninfo )
 		io = conn.socket_io
 		conn.reset
 		expect( io ).to be_closed()
@@ -2010,14 +2010,14 @@ describe PG::Connection do
 
 	it "consume_input should raise ConnectionBad for a closed connection" do
 		conn = nil
-		PG::TestingHelpers::ListenSocket.new '127.0.0.1' do |sock|
+		YSQL::TestingHelpers::ListenSocket.new '127.0.0.1' do |sock|
 			conn = described_class.connect_start( '127.0.0.1', sock.port, "", "", "me", "xxxx", "somedb" )
-			while [PG::CONNECTION_STARTED, PG::CONNECTION_MADE].include?(conn.connect_poll)
+			while [YSQL::CONNECTION_STARTED, YSQL::CONNECTION_MADE].include?(conn.connect_poll)
 				sleep 0.1
 			end
 		end
-		expect{ conn.consume_input }.to raise_error(PG::ConnectionBad, /server closed the connection unexpectedly/){|err| expect(err).to have_attributes(connection: conn) }
-		expect{ conn.consume_input }.to raise_error(PG::ConnectionBad, /can't get socket descriptor|connection not open/){|err| expect(err).to have_attributes(connection: conn) }
+		expect{ conn.consume_input }.to raise_error(YSQL::ConnectionBad, /server closed the connection unexpectedly/){|err| expect(err).to have_attributes(connection: conn) }
+		expect{ conn.consume_input }.to raise_error(YSQL::ConnectionBad, /can't get socket descriptor|connection not open/){|err| expect(err).to have_attributes(connection: conn) }
 	end
 
 	describe :check_socket do
@@ -2035,23 +2035,23 @@ describe PG::Connection do
 		end
 
 		it "raises error on broken connection" do
-			conn = PG.connect(@conninfo)
+			conn = YSQL.connect(@conninfo)
 			conn.send_query "SELECT pg_terminate_backend(pg_backend_pid())"
 			expect do
 				# Windows sometimes delivers the socket error prematurely in get_result, due a bug in the TCP stack
-				expect( conn.get_result.result_status ).to be( PG::PGRES_FATAL_ERROR )
+				expect( conn.get_result.result_status ).to be(YSQL::PGRES_FATAL_ERROR )
 
 				wait_check_socket(conn)
-			end.to raise_error(PG::ConnectionBad, /SSL connection has been closed unexpectedly|server closed the connection unexpectedly|PQsocket() can't get socket descriptor/)
+			end.to raise_error(YSQL::ConnectionBad, /SSL connection has been closed unexpectedly|server closed the connection unexpectedly|PQsocket() can't get socket descriptor/)
 		end
 
 		it "processes messages before connection error" do
-			conn = PG.connect(@conninfo)
+			conn = YSQL.connect(@conninfo)
 			conn.send_query "do $$ BEGIN RAISE NOTICE 'foo'; PERFORM pg_terminate_backend(pg_backend_pid()); END; $$ LANGUAGE plpgsql;"
 
 			expect do
 				wait_check_socket(conn)
-			end.to raise_error(PG::ConnectionBad, /SSL connection has been closed unexpectedly|server closed the connection unexpectedly/)
+			end.to raise_error(YSQL::ConnectionBad, /SSL connection has been closed unexpectedly|server closed the connection unexpectedly/)
 		end
 	end
 
@@ -2176,12 +2176,12 @@ describe PG::Connection do
 
 		it "pings successfully with connection string" do
 			ping = described_class.ping(@conninfo)
-			expect( ping ).to eq( PG::PQPING_OK )
+			expect( ping ).to eq(YSQL::PQPING_OK )
 		end
 
 		it "pings using 7 arguments converted to strings" do
 			ping = described_class.ping('localhost', @port, nil, nil, :test, nil, nil)
-			expect( ping ).to eq( PG::PQPING_OK )
+			expect( ping ).to eq(YSQL::PQPING_OK )
 		end
 
 		it "pings using a hash of connection parameters" do
@@ -2189,7 +2189,7 @@ describe PG::Connection do
 				:host => 'localhost',
 				:port => @port,
 				:dbname => :test)
-			expect( ping ).to eq( PG::PQPING_OK )
+			expect( ping ).to eq(YSQL::PQPING_OK )
 		end
 
 		it "returns correct response when ping connection cannot be established" do
@@ -2197,12 +2197,12 @@ describe PG::Connection do
 				:host => 'localhost',
 				:port => 9999,
 				:dbname => :test)
-			expect( ping ).to eq( PG::PQPING_NO_RESPONSE )
+			expect( ping ).to eq(YSQL::PQPING_NO_RESPONSE )
 		end
 
 		it "returns error when ping connection arguments are wrong" do
 			ping = described_class.ping('localhost', 'localhost', nil, nil, :test, nil, nil)
-			expect( ping ).to_not eq( PG::PQPING_OK )
+			expect( ping ).to_not eq(YSQL::PQPING_OK )
 		end
 
 		it "returns correct response when ping connection arguments are wrong" do
@@ -2210,7 +2210,7 @@ describe PG::Connection do
 				:host => 'localhost',
 				:invalid_option => 9999,
 				:dbname => :test)
-			expect( ping ).to eq( PG::PQPING_NO_ATTEMPT )
+			expect( ping ).to eq(YSQL::PQPING_NO_ATTEMPT )
 		end
 
 	end
@@ -2220,7 +2220,7 @@ describe PG::Connection do
 		it "raises an error when called at the wrong time" do
 			expect {
 				@conn.set_single_row_mode
-			}.to raise_error(PG::Error, /PQsetSingleRowMode/){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::Error, /PQsetSingleRowMode/){|err| expect(err).to have_attributes(connection: @conn) }
 		end
 
 		it "should work in single row mode" do
@@ -2235,12 +2235,12 @@ describe PG::Connection do
 			end
 			expect( results.length ).to eq( 11 )
 			results[0..-2].each do |res|
-				expect( res.result_status ).to eq( PG::PGRES_SINGLE_TUPLE )
+				expect( res.result_status ).to eq(YSQL::PGRES_SINGLE_TUPLE )
 				values = res.field_values('generate_series')
 				expect( values.length ).to eq( 1 )
 				expect( values.first.to_i ).to be > 0
 			end
-			expect( results.last.result_status ).to eq( PG::PGRES_TUPLES_OK )
+			expect( results.last.result_status ).to eq(YSQL::PGRES_TUPLES_OK )
 			expect( results.last.ntuples ).to eq( 0 )
 		end
 
@@ -2269,9 +2269,9 @@ describe PG::Connection do
 					res.check
 					first_result ||= res
 				end
-			end.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
-			expect( first_result.kind_of?(PG::Result) ).to be_truthy
-			expect( first_result.result_status ).to eq( PG::PGRES_SINGLE_TUPLE )
+			end.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
+			expect( first_result.kind_of?(YSQL::Result) ).to be_truthy
+			expect( first_result.result_status ).to eq(YSQL::PGRES_SINGLE_TUPLE )
 		end
 
 	end
@@ -2281,13 +2281,13 @@ describe PG::Connection do
 		it "raises an error when called at the wrong time" do
 			expect {
 				@conn.set_chunked_rows_mode(2)
-			}.to raise_error(PG::Error, /PQsetChunkedRowsMode/){|err| expect(err).to have_attributes(connection: @conn) }
+			}.to raise_error(YSQL::Error, /PQsetChunkedRowsMode/){|err| expect(err).to have_attributes(connection: @conn) }
 		end
 
 		it "raises an error when called with wrong arguments" do
 			expect { @conn.set_chunked_rows_mode(:nonint) }.to raise_error(TypeError)
-			expect { @conn.set_chunked_rows_mode(0) }.to raise_error(PG::Error, /PQsetChunkedRowsMode/)
-			expect { @conn.set_chunked_rows_mode(-2) }.to raise_error(PG::Error)
+			expect { @conn.set_chunked_rows_mode(0) }.to raise_error(YSQL::Error, /PQsetChunkedRowsMode/)
+			expect { @conn.set_chunked_rows_mode(-2) }.to raise_error(YSQL::Error)
 		end
 
 		it "should work in chunked rows mode" do
@@ -2302,12 +2302,12 @@ describe PG::Connection do
 			end
 			expect( results.length ).to eq( 5 )
 			results[0..-2].each do |res|
-				expect( res.result_status ).to eq( PG::PGRES_TUPLES_CHUNK )
+				expect( res.result_status ).to eq(YSQL::PGRES_TUPLES_CHUNK )
 				values = res.field_values('generate_series')
 				expect( values.length ).to eq( 3 )
 				expect( values.first.to_i ).to be > 0
 			end
-			expect( results.last.result_status ).to eq( PG::PGRES_TUPLES_OK )
+			expect( results.last.result_status ).to eq(YSQL::PGRES_TUPLES_OK )
 			expect( results.last.ntuples ).to eq( 0 )
 		end
 
@@ -2336,9 +2336,9 @@ describe PG::Connection do
 					res.check
 					first_result ||= res
 				end
-			end.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
-			expect( first_result.kind_of?(PG::Result) ).to be_truthy
-			expect( first_result.result_status ).to eq( PG::PGRES_TUPLES_CHUNK )
+			end.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
+			expect( first_result.kind_of?(YSQL::Result) ).to be_truthy
+			expect( first_result.result_status ).to eq(YSQL::PGRES_TUPLES_CHUNK )
 		end
 
 	end
@@ -2348,9 +2348,9 @@ describe PG::Connection do
 		describe "pipeline_status" do
 			it "can enter and exit the pipeline mode" do
 				@conn.enter_pipeline_mode
-				expect( @conn.pipeline_status ).to eq( PG::PQ_PIPELINE_ON )
+				expect( @conn.pipeline_status ).to eq(YSQL::PQ_PIPELINE_ON )
 				@conn.exit_pipeline_mode
-				expect( @conn.pipeline_status ).to eq( PG::PQ_PIPELINE_OFF )
+				expect( @conn.pipeline_status ).to eq(YSQL::PQ_PIPELINE_OFF )
 			end
 		end
 
@@ -2358,14 +2358,14 @@ describe PG::Connection do
 			it "does nothing if already in pipeline mode" do
 				@conn.enter_pipeline_mode
 				@conn.enter_pipeline_mode
-				expect( @conn.pipeline_status ).to eq( PG::PQ_PIPELINE_ON )
+				expect( @conn.pipeline_status ).to eq(YSQL::PQ_PIPELINE_ON )
 			end
 
 			it "raises an error when called with pending results" do
 				@conn.send_query_params "select 1", []
 				expect {
 					@conn.enter_pipeline_mode
-				}.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
 				@conn.get_last_result
 			end
 		end
@@ -2373,7 +2373,7 @@ describe PG::Connection do
 		describe "exit_pipeline_mode" do
 			it "does nothing if not in pipeline mode" do
 				@conn.exit_pipeline_mode
-				expect( @conn.pipeline_status ).to eq( PG::PQ_PIPELINE_OFF )
+				expect( @conn.pipeline_status ).to eq(YSQL::PQ_PIPELINE_OFF )
 			end
 
 			it "raises an error when called with pending results" do
@@ -2381,7 +2381,7 @@ describe PG::Connection do
 				@conn.send_query_params "select 1", []
 				expect {
 					@conn.exit_pipeline_mode
-				}.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
 				@conn.pipeline_sync
 				@conn.get_last_result
 			end
@@ -2392,9 +2392,9 @@ describe PG::Connection do
 				@conn.enter_pipeline_mode
 				@conn.send_query_params "select 6", []
 				@conn.pipeline_sync
-				expect( @conn.get_result.result_status ).to eq( PG::PGRES_TUPLES_OK )
+				expect( @conn.get_result.result_status ).to eq(YSQL::PGRES_TUPLES_OK )
 				expect( @conn.get_result ).to be_nil
-				expect( @conn.get_result.result_status ).to eq( PG::PGRES_PIPELINE_SYNC )
+				expect( @conn.get_result.result_status ).to eq(YSQL::PGRES_PIPELINE_SYNC )
 				expect( @conn.get_result ).to be_nil
 				expect( @conn.get_result ).to be_nil
 				@conn.exit_pipeline_mode
@@ -2403,7 +2403,7 @@ describe PG::Connection do
 			it "raises an error when not in pipeline mode" do
 				expect {
 					@conn.pipeline_sync
-				}.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
 			end
 
 			it "has send_pipeline_sync method", :postgresql_17 do
@@ -2418,7 +2418,7 @@ describe PG::Connection do
 				@conn.send_query_params "select 1", []
 				@conn.send_flush_request
 				@conn.flush
-				expect( @conn.get_result.result_status ).to eq( PG::PGRES_TUPLES_OK )
+				expect( @conn.get_result.result_status ).to eq(YSQL::PGRES_TUPLES_OK )
 				expect( @conn.get_result ).to be_nil
 				expect( @conn.get_result ).to be_nil
 			end
@@ -2427,7 +2427,7 @@ describe PG::Connection do
 				@conn.send_query_params "select 1", []
 				expect {
 					@conn.send_flush_request
-				}.to raise_error(PG::Error){|err| expect(err).to have_attributes(connection: @conn) }
+				}.to raise_error(YSQL::Error){|err| expect(err).to have_attributes(connection: @conn) }
 			end
 		end
 
@@ -2437,7 +2437,7 @@ describe PG::Connection do
 				@conn.send_query_params "select 6", []
 				@conn.pipeline_sync
 				expect( @conn.get_last_result.values ).to eq( [["6"]] )
-				expect( @conn.get_last_result.result_status ).to eq( PG::PGRES_PIPELINE_SYNC )
+				expect( @conn.get_last_result.result_status ).to eq(YSQL::PGRES_PIPELINE_SYNC )
 				@conn.exit_pipeline_mode
 			end
 
@@ -2448,16 +2448,16 @@ describe PG::Connection do
 				@conn.pipeline_sync
 				begin
 					@conn.get_last_result
-				rescue PG::SyntaxError => err1
+				rescue YSQL::SyntaxError => err1
 				end
-				expect( err1.result.result_status ).to eq( PG::PGRES_FATAL_ERROR )
+				expect( err1.result.result_status ).to eq(YSQL::PGRES_FATAL_ERROR )
 				begin
 					@conn.get_last_result
-				rescue PG::UnableToSend => err2
+				rescue YSQL::UnableToSend => err2
 				end
-				expect( err2.result.result_status ).to eq( PG::PGRES_PIPELINE_ABORTED )
-				expect( @conn.pipeline_status ).to eq( PG::PQ_PIPELINE_ABORTED )
-				expect( @conn.get_last_result.result_status ).to eq( PG::PGRES_PIPELINE_SYNC )
+				expect( err2.result.result_status ).to eq(YSQL::PGRES_PIPELINE_ABORTED )
+				expect( @conn.pipeline_status ).to eq(YSQL::PQ_PIPELINE_ABORTED )
+				expect( @conn.get_last_result.result_status ).to eq(YSQL::PGRES_PIPELINE_SYNC )
 				@conn.exit_pipeline_mode
 			end
 		end
@@ -2572,7 +2572,7 @@ describe PG::Connection do
 			end
 
 			it "raises appropriate error if set_client_encoding is called with invalid arguments" do
-				expect { @conn.set_client_encoding( "invalid" ) }.to raise_error(PG::Error, /invalid value/){|err| expect(err).to have_attributes(connection: @conn) }
+				expect { @conn.set_client_encoding( "invalid" ) }.to raise_error(YSQL::Error, /invalid value/){|err| expect(err).to have_attributes(connection: @conn) }
 				expect { @conn.set_client_encoding( :invalid ) }.to raise_error(TypeError)
 				expect { @conn.set_client_encoding( nil ) }.to raise_error(TypeError)
 			end
@@ -2606,7 +2606,7 @@ describe PG::Connection do
 				@conn.prepare("weiß2", "VALUES(123)")
 				r = @conn.describe_prepared("weiß2".encode("utf-16be"))
 				expect( r.nfields ).to eq( 1 )
-				expect { @conn.prepare("weiß2", "VALUES(123)") }.to raise_error(PG::DuplicatePstatement)
+				expect { @conn.prepare("weiß2", "VALUES(123)") }.to raise_error(YSQL::DuplicatePstatement)
 			end
 
 			it "should convert strings to #describe_portal" do
@@ -2748,7 +2748,7 @@ describe PG::Connection do
 					prev_encoding = Encoding.default_internal
 					Encoding.default_internal = Encoding::ISO8859_2
 
-					conn = PG.connect( @conninfo )
+					conn = YSQL.connect(@conninfo )
 					expect( conn.internal_encoding ).to eq( Encoding::ISO8859_2 )
 					res = conn.exec( "SELECT foo FROM defaultinternaltest" )
 					expect( res[0]['foo'].encoding ).to eq( Encoding::ISO8859_2 )
@@ -2765,7 +2765,7 @@ describe PG::Connection do
 					Encoding.default_internal = Encoding::UTF_8
 
 					# PG.connect shouldn't emit a "set client_encoding" for UTF_8, since the server is already on UTF8.
-					conn = PG.connect( @conninfo )
+					conn = YSQL.connect(@conninfo )
 					expect( conn.internal_encoding ).to eq( Encoding::UTF_8 )
 					res = conn.exec( "SELECT setting, source FROM pg_settings WHERE name='client_encoding'" )
 					expect( res[0].values ).to eq( ['UTF8', 'default'] )
@@ -2793,7 +2793,7 @@ describe PG::Connection do
 
 		it "encodes exception messages with the connection's encoding (#96)", :without_transaction do
 			# Use a new connection so the client_encoding isn't set outside of this example
-			conn = PG.connect( @conninfo )
+			conn = YSQL.connect(@conninfo )
 			conn.client_encoding = 'iso-8859-15'
 
 			conn.transaction do
@@ -2820,7 +2820,7 @@ describe PG::Connection do
 			end
 			@conn.exec "do $$ BEGIN RAISE NOTICE 'foo'; END; $$ LANGUAGE plpgsql;"
 			sleep 0.2
-			expect( r ).to be_a( PG::Result )
+			expect( r ).to be_a(YSQL::Result )
 			expect( r.cleared? ).to eq(true)
 			expect( r.autoclear? ).to eq(true)
 			r.clear
@@ -2895,8 +2895,8 @@ describe PG::Connection do
 		end
 
 		it "should return nil if no type mapping is set" do
-			expect( @conn.type_map_for_queries ).to be_kind_of(PG::TypeMapAllStrings)
-			expect( @conn.type_map_for_results ).to be_kind_of(PG::TypeMapAllStrings)
+			expect( @conn.type_map_for_queries ).to be_kind_of(YSQL::TypeMapAllStrings)
+			expect( @conn.type_map_for_results ).to be_kind_of(YSQL::TypeMapAllStrings)
 		end
 
 		it "shouldn't type map params unless requested" do
@@ -2911,8 +2911,8 @@ describe PG::Connection do
 		end
 
 		it "can type cast parameters to put_copy_data with explicit encoder" do
-			tm = PG::TypeMapByColumn.new [nil]
-			row_encoder = PG::TextEncoder::CopyRow.new type_map: tm
+			tm = YSQL::TypeMapByColumn.new [nil]
+			row_encoder = YSQL::TextEncoder::CopyRow.new type_map: tm
 
 			@conn.exec( "CREATE TEMP TABLE copytable (col1 TEXT)" )
 			@conn.copy_data( "COPY copytable FROM STDOUT" ) do |res|
@@ -2932,11 +2932,11 @@ describe PG::Connection do
 		context "with default query type map" do
 			before :each do
 				@conn2 = described_class.new(@conninfo)
-				tm = PG::TypeMapByClass.new
-				tm[Integer] = PG::TextEncoder::Integer.new oid: 20
+				tm = YSQL::TypeMapByClass.new
+				tm[Integer] = YSQL::TextEncoder::Integer.new oid: 20
 				@conn2.type_map_for_queries = tm
 
-				row_encoder = PG::TextEncoder::CopyRow.new type_map: tm
+				row_encoder = YSQL::TextEncoder::CopyRow.new type_map: tm
 				@conn2.encoder_for_put_copy_data = row_encoder
 			end
 			after :each do
@@ -2950,7 +2950,7 @@ describe PG::Connection do
 			end
 
 			it "should return the current type mapping" do
-				expect( @conn2.type_map_for_queries ).to be_kind_of(PG::TypeMapByClass)
+				expect( @conn2.type_map_for_queries ).to be_kind_of(YSQL::TypeMapByClass)
 			end
 
 			it "should work with arbitrary number of params in conjunction with type casting" do
@@ -2963,7 +2963,7 @@ describe PG::Connection do
 						expect( res.nfields ).to eq( num_params )
 						expect( res.values ).to eq( [num_params.times.map(&:to_s)] )
 					end
-				rescue PG::ProgramLimitExceeded
+				rescue YSQL::ProgramLimitExceeded
 					# Stop silently as soon the server complains about too many params
 				end
 			end
@@ -2977,12 +2977,12 @@ describe PG::Connection do
 				big = 'A'.b * big_len
 				params = Array.new(big_count, big)
 
-				tm = PG::TypeMapByClass.new
-				tm[String] = PG::TextEncoder::Bytea.new.freeze
+				tm = YSQL::TypeMapByClass.new
+				tm[String] = YSQL::TextEncoder::Bytea.new.freeze
 
 				sql = big_count.times.map{|n| "$#{n+1}" }.join(",")
 				@conn.exec_params('select '+sql, params, 0, tm)
-			rescue PG::UnableToSend
+			rescue YSQL::UnableToSend
 				# ignore "PQsendQueryParams cannot allocate memory for output buffer"
 			end
 
@@ -3002,11 +3002,11 @@ describe PG::Connection do
 		context "with default result type map" do
 			before :each do
 				@conn2 = described_class.new(@conninfo)
-				tm = PG::TypeMapByOid.new
-				tm.add_coder PG::TextDecoder::Integer.new oid: 23, format: 0
+				tm = YSQL::TypeMapByOid.new
+				tm.add_coder YSQL::TextDecoder::Integer.new oid: 23, format: 0
 				@conn2.type_map_for_results = tm
 
-				row_decoder = PG::TextDecoder::CopyRow.new
+				row_decoder = YSQL::TextDecoder::CopyRow.new
 				@conn2.decoder_for_get_copy_data = row_decoder
 			end
 			after :each do
@@ -3019,7 +3019,7 @@ describe PG::Connection do
 			end
 
 			it "should return the current type mapping" do
-				expect( @conn2.type_map_for_results ).to be_kind_of(PG::TypeMapByOid)
+				expect( @conn2.type_map_for_results ).to be_kind_of(YSQL::TypeMapByOid)
 			end
 
 			it "should work with arbitrary number of params in conjunction with type casting" do
@@ -3032,7 +3032,7 @@ describe PG::Connection do
 						expect( res.nfields ).to eq( num_params )
 						expect( res.values ).to eq( [num_params.times.to_a] )
 					end
-				rescue PG::ProgramLimitExceeded
+				rescue YSQL::ProgramLimitExceeded
 					# Stop silently as soon the server complains about too many params
 				end
 			end
@@ -3050,8 +3050,8 @@ describe PG::Connection do
 			end
 
 			it "can type cast #copy_data output with explicit decoder" do
-				tm = PG::TypeMapByColumn.new [PG::TextDecoder::Integer.new]
-				row_decoder = PG::TextDecoder::CopyRow.new type_map: tm
+				tm = YSQL::TypeMapByColumn.new [YSQL::TextDecoder::Integer.new]
+				row_decoder = YSQL::TextDecoder::CopyRow.new type_map: tm
 				rows = []
 				@conn.copy_data( "COPY (SELECT 1 UNION ALL SELECT 2) TO STDOUT", row_decoder ) do |res|
 					while row=@conn.get_copy_data
@@ -3070,7 +3070,7 @@ describe PG::Connection do
 
 	describe :field_name_type do
 		before :each do
-			@conn2 = PG.connect(@conninfo)
+			@conn2 = YSQL.connect(@conninfo)
 		end
 		after :each do
 			@conn2.close
@@ -3143,7 +3143,7 @@ describe PG::Connection do
 				PostgreSQL syntax has changed. Please make sure no new string literals were added by inspecting changelog
 				https://www.postgresql.org/docs/current/release.html and syntax page
 				https://www.postgresql.org/docs/current/sql-syntax-lexical.html. Should you find any syntax changes in
-				string literals - please adjust PG::Connection::PLACEHOLDER_RE constant accordingly
+				string literals - please adjust YSQL::Connection::PLACEHOLDER_RE constant accordingly
 			TEXT
 			skip "github API access failed: #{latest_commit_info[:message]}" if latest_commit_info.is_a?(Hash) && latest_commit_info[:message]
 			expect(latest_commit_info).to be_kind_of(Array), latest_commit_info.to_s
@@ -3242,9 +3242,9 @@ describe PG::Connection do
 
 		describe "PG::TypeMapByClass type map" do
 			before do
-				@conn2 = PG.connect(@conninfo)
-				@conn2.type_map_for_queries = PG::BasicTypeMapForQueries.new(@conn2)
-				@conn2.type_map_for_results = PG::BasicTypeMapForResults.new(@conn2)
+				@conn2 = YSQL.connect(@conninfo)
+				@conn2.type_map_for_queries = YSQL::BasicTypeMapForQueries.new(@conn2)
+				@conn2.type_map_for_results = YSQL::BasicTypeMapForResults.new(@conn2)
 			end
 
 			after do
@@ -3277,7 +3277,7 @@ describe PG::Connection do
 			['on', 'off'].each do |stdconf|
 				it "encodes binary strings properly with std conforming strings=#{stdconf}" do
 					with_std_conf_strings(@conn, stdconf) do
-						binary = PG::BasicTypeMapForQueries::BinaryData.new("''\0\xff\r\n\t'".b)
+						binary = YSQL::BasicTypeMapForQueries::BinaryData.new("''\0\xff\r\n\t'".b)
 						embed_params_and_check(<<~SQL, [binary], conn: @conn2)
 							select $1::bytea as one
 						SQL
@@ -3288,37 +3288,37 @@ describe PG::Connection do
 
 		describe "with explicit :type_map" do
 			it "doesn't cast value" do
-				enc = PG::TextEncoder::Integer.new
-				tm = PG::TypeMapByColumn.new([enc])
+				enc = YSQL::TextEncoder::Integer.new
+				tm = YSQL::TypeMapByColumn.new([enc])
 				res = @conn.embed_params("SELECT $1", ["22"], type_map: tm)
 				expect( res ).to eq("SELECT '22'")
 			end
 
 			it "doesn't cast value even if name is given" do
-				enc = PG::TextEncoder::Integer.new name: 'int8'
-				tm = PG::TypeMapByColumn.new([enc])
+				enc = YSQL::TextEncoder::Integer.new name: 'int8'
+				tm = YSQL::TypeMapByColumn.new([enc])
 				res = @conn.embed_params("SELECT $1", ["22"], type_map: tm)
 				expect( res ).to eq("SELECT '22'")
 			end
 
 			it "casts value" do
-				enc = PG::TextEncoder::Integer.new oid: 20, name: 'int8'
-				tm = PG::TypeMapByColumn.new([enc])
+				enc = YSQL::TextEncoder::Integer.new oid: 20, name: 'int8'
+				tm = YSQL::TypeMapByColumn.new([enc])
 				res = @conn.embed_params("SELECT $1", ["22"], type_map: tm)
 				expect( res ).to eq("SELECT '22'::int8")
 			end
 
 			it "fails to encode binary format" do
-				enc = PG::BinaryEncoder::Int4.new
-				tm = PG::TypeMapByColumn.new([enc])
+				enc = YSQL::BinaryEncoder::Int4.new
+				tm = YSQL::TypeMapByColumn.new([enc])
 				expect do
 					@conn.embed_params("SELECT $1", ["x"], type_map: tm)
 				end.to raise_error(ArgumentError, /binary encoded parameter/)
 			end
 
 			it "fails to encode OID without name" do
-				enc = PG::TextEncoder::Integer.new oid: 20
-				tm = PG::TypeMapByColumn.new([enc])
+				enc = YSQL::TextEncoder::Integer.new oid: 20
+				tm = YSQL::TypeMapByColumn.new([enc])
 				expect do
 					@conn.embed_params("SELECT $1", ["y"], type_map: tm)
 				end.to raise_error(ArgumentError, /OID 20 missing.*name of encoder/)
@@ -3327,7 +3327,7 @@ describe PG::Connection do
 	end
 
 	describe "deprecated forms of methods" do
-		if PG::VERSION < "2"
+		if YSQL::VERSION < "2"
 			it "should forward exec to exec_params" do
 				res = @conn.exec("VALUES($1::INT)", [7]).values
 				expect(res).to eq( [["7"]] )

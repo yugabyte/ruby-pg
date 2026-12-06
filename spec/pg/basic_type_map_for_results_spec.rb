@@ -6,22 +6,22 @@ require_relative '../helpers'
 require 'time'
 
 describe 'Basic type mapping' do
-	describe PG::BasicTypeMapForResults do
+	describe YSQL::BasicTypeMapForResults do
 		let!(:basic_type_mapping) do
-			PG::BasicTypeMapForResults.new(@conn).freeze
+			YSQL::BasicTypeMapForResults.new(@conn).freeze
 		end
 
 		it "can be initialized with a CoderMapsBundle instead of a connection" do
-			maps = PG::BasicTypeRegistry::CoderMapsBundle.new(@conn).freeze
-			tm = PG::BasicTypeMapForResults.new(maps)
-			expect( tm.rm_coder(0, 16) ).to be_kind_of(PG::TextDecoder::Boolean)
+			maps = YSQL::BasicTypeRegistry::CoderMapsBundle.new(@conn).freeze
+			tm = YSQL::BasicTypeMapForResults.new(maps)
+			expect( tm.rm_coder(0, 16) ).to be_kind_of(YSQL::TextDecoder::Boolean)
 			expect( tm.coder_maps_bundle ).to eq(maps)
 		end
 
 		it "can be initialized with a custom type registry" do
-			regi = PG::BasicTypeRegistry.new
-			regi.register_type 1, 'int4', nil, PG::BinaryDecoder::Integer
-			tm = PG::BasicTypeMapForResults.new(@conn, registry: regi).freeze
+			regi = YSQL::BasicTypeRegistry.new
+			regi.register_type 1, 'int4', nil, YSQL::BinaryDecoder::Integer
+			tm = YSQL::BasicTypeMapForResults.new(@conn, registry: regi).freeze
 			res = @conn.exec_params( "SELECT '2021-08-03'::DATE, 234", [], 1 ).map_types!(tm)
 			expect{ res.values }.to output(/no type cast defined for type "date" format 1 /).to_stderr
 			expect( res.values ).to eq( [["\x00\x00\x1E\xCD".b, 234]] )
@@ -33,7 +33,7 @@ describe 'Basic type mapping' do
 
 		it "should be usable with Ractor and shared type map", :ractor do
 			vals = Ractor.new(@conninfo, Ractor.make_shareable(basic_type_mapping)) do |conninfo, btm|
-				conn = PG.connect(conninfo)
+				conn = YSQL.connect(conninfo)
 				res = conn.exec( "SELECT 1, 'a', 2.0::FLOAT, TRUE, '2013-06-30'::DATE" )
 				res.map_types!(btm).values
 			ensure
@@ -47,9 +47,9 @@ describe 'Basic type mapping' do
 
 		it "should be usable with Ractor", :ractor do
 			vals = Ractor.new(@conninfo) do |conninfo|
-				conn = PG.connect(conninfo)
+				conn = YSQL.connect(conninfo)
 				res = conn.exec( "SELECT 1, 'a', 2.0::FLOAT, TRUE, '2013-06-30'::DATE" )
-				btm = PG::BasicTypeMapForResults.new(conn)
+				btm = YSQL::BasicTypeMapForResults.new(conn)
 				res.map_types!(btm).values
 			ensure
 				conn&.finish
@@ -74,8 +74,8 @@ describe 'Basic type mapping' do
 
 		[1, 0].each do |format|
 			it "should warn about undefined types in format #{format}" do
-				regi = PG::BasicTypeRegistry.new.freeze
-				tm = PG::BasicTypeMapForResults.new(@conn, registry: regi).freeze
+				regi = YSQL::BasicTypeRegistry.new.freeze
+				tm = YSQL::BasicTypeMapForResults.new(@conn, registry: regi).freeze
 				res = @conn.exec_params( "SELECT 1.23", [], format ).map_types!(tm)
 				expect{ res.values }.to output(/type "numeric".*format #{format}.*oid 1700/).to_stderr
 			end
@@ -91,7 +91,7 @@ describe 'Basic type mapping' do
 			end
 
 			after :each do
-				@conn.type_map_for_results = PG::TypeMapAllStrings.new.freeze
+				@conn.type_map_for_results = YSQL::TypeMapAllStrings.new.freeze
 			end
 
 			[1, 0].each do |format|
@@ -164,9 +164,9 @@ describe 'Basic type mapping' do
 
 			[1, 0].each do |format|
 				it "should convert format #{format} timestamps per TimestampUtc" do
-					regi = PG::BasicTypeRegistry.new.register_default_types
-					regi.register_type 0, 'timestamp', nil, PG::TextDecoder::TimestampUtc
-					@conn.type_map_for_results = PG::BasicTypeMapForResults.new(@conn, registry: regi)
+					regi = YSQL::BasicTypeRegistry.new.register_default_types
+					regi.register_type 0, 'timestamp', nil, YSQL::TextDecoder::TimestampUtc
+					@conn.type_map_for_results = YSQL::BasicTypeMapForResults.new(@conn, registry: regi)
 					res = @conn.exec_params( "SELECT CAST('2013-07-31 23:58:59+02' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('1913-12-31 23:58:59.1231-03' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('4714-11-24 23:58:59.1231-03 BC' AS TIMESTAMP WITHOUT TIME ZONE),
@@ -184,10 +184,10 @@ describe 'Basic type mapping' do
 
 			[1, 0].each do |format|
 				it "should convert format #{format} timestamps per TimestampUtcToLocal" do
-					regi = PG::BasicTypeRegistry.new
-					regi.register_type 0, 'timestamp', nil, PG::TextDecoder::TimestampUtcToLocal
-					regi.register_type 1, 'timestamp', nil, PG::BinaryDecoder::TimestampUtcToLocal
-					@conn.type_map_for_results = PG::BasicTypeMapForResults.new(@conn, registry: regi)
+					regi = YSQL::BasicTypeRegistry.new
+					regi.register_type 0, 'timestamp', nil, YSQL::TextDecoder::TimestampUtcToLocal
+					regi.register_type 1, 'timestamp', nil, YSQL::BinaryDecoder::TimestampUtcToLocal
+					@conn.type_map_for_results = YSQL::BasicTypeMapForResults.new(@conn, registry: regi)
 					res = @conn.exec_params( "SELECT CAST('2013-07-31 23:58:59+02' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('1913-12-31 23:58:59.1231-03' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('4714-11-24 23:58:59.1231-03 BC' AS TIMESTAMP WITHOUT TIME ZONE),
@@ -205,10 +205,10 @@ describe 'Basic type mapping' do
 
 			[1, 0].each do |format|
 				it "should convert format #{format} timestamps per TimestampLocal" do
-					regi = PG::BasicTypeRegistry.new
-					regi.register_type 0, 'timestamp', nil, PG::TextDecoder::TimestampLocal
-					regi.register_type 1, 'timestamp', nil, PG::BinaryDecoder::TimestampLocal
-					@conn.type_map_for_results = PG::BasicTypeMapForResults.new(@conn, registry: regi)
+					regi = YSQL::BasicTypeRegistry.new
+					regi.register_type 0, 'timestamp', nil, YSQL::TextDecoder::TimestampLocal
+					regi.register_type 1, 'timestamp', nil, YSQL::BinaryDecoder::TimestampLocal
+					@conn.type_map_for_results = YSQL::BasicTypeMapForResults.new(@conn, registry: regi)
 					res = @conn.exec_params( "SELECT CAST('2013-07-31 23:58:59' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('1913-12-31 23:58:59.1231' AS TIMESTAMP WITHOUT TIME ZONE),
 																		CAST('4714-11-24 23:58:59.1231-03 BC' AS TIMESTAMP WITHOUT TIME ZONE),
@@ -413,7 +413,7 @@ describe 'Basic type mapping' do
 					# Retrieve table OIDs per empty result.
 					res = @conn.exec( "SELECT * FROM copytable LIMIT 0", [], format )
 					tm = basic_type_mapping.build_column_map( res )
-					nsp = format==1 ? PG::BinaryDecoder : PG::TextDecoder
+					nsp = format==1 ? YSQL::BinaryDecoder : YSQL::TextDecoder
 					row_decoder = nsp::CopyRow.new(type_map: tm).freeze
 
 					rows = []

@@ -23,15 +23,15 @@ TMPDIR  = BASEDIR + 'tmp'
 TESTDIR = BASEDIR + "tmp_test_*"
 
 DLEXT   = RbConfig::CONFIG['DLEXT']
-EXT     = LIBDIR + "pg_ext.#{DLEXT}"
+EXT     = LIBDIR + "ysql_ext.#{DLEXT}"
 
-GEMSPEC = 'pg.gemspec'
+GEMSPEC = 'yugabytedb-ysql.gemspec'
 
 CLEAN.include( TESTDIR.to_s )
 CLEAN.include( PKGDIR.to_s, TMPDIR.to_s )
 CLEAN.include "lib/*/libpq.dll"
-CLEAN.include "lib/pg_ext.*"
-CLEAN.include "lib/pg/postgresql_lib_path.rb"
+CLEAN.include "lib/ysql_ext.*"
+CLEAN.include "lib/ysql/postgresql_lib_path.rb"
 CLEAN.include "ports/*.installed"
 CLEAN.include "ports/*mingw*", "ports/*linux*", "ports/*darwin*"
 
@@ -62,7 +62,7 @@ Bundler::GemHelper.instance.cross_platforms = CrossLibraries.map(&:platform)
 
 # Rake-compiler task
 Rake::ExtensionTask.new do |ext|
-	ext.name           = 'pg_ext'
+	ext.name           = 'ysql_ext'
 	ext.gem_spec       = $gem_spec
 	ext.ext_dir        = 'ext'
 	ext.lib_dir        = 'lib'
@@ -149,7 +149,7 @@ task :gem => :build
 task :clobber do
 	puts "Stop any Postmaster instances that remain after testing."
 	require_relative 'spec/helpers'
-	PG::TestingHelpers.stop_existing_postmasters()
+	YSQL::TestingHelpers.stop_existing_postmasters()
 end
 
 desc "Update list of server error codes"

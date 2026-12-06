@@ -7,7 +7,7 @@
 # A new connection to the worker's server. A benchmark keeps one for all
 # its samples.
 def pg_connection
-	PG.connect(Duel::PostgreSQL.url)
+	YSQL.connect(Duel::PostgreSQL.url)
 end
 
 # A typical result's columns: an id, a name, a score, a flag, a

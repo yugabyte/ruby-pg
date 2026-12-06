@@ -30,13 +30,13 @@ end
 
 duel "query: exec_params with a BasicTypeMapForQueries" do
 	once do
-		@conn.type_map_for_queries = PG::BasicTypeMapForQueries.new(@conn)
+		@conn.type_map_for_queries = YSQL::BasicTypeMapForQueries.new(@conn)
 		@params = [42, "jane@example.com", 3.5, true, Time.utc(2026, 1, 2, 3, 4, 5), [1, 2, 3]]
 	end
 	@conn.exec_params("SELECT $1, $2, $3, $4, $5, $6", @params)
 end
 
 duel "query: 100 rows decoded by a BasicTypeMapForResults" do
-	once { @conn.type_map_for_results = PG::BasicTypeMapForResults.new(@conn) }
+	once { @conn.type_map_for_results = YSQL::BasicTypeMapForResults.new(@conn) }
 	@conn.exec(ROWS_SQL).values
 end

@@ -1,6 +1,6 @@
-require 'pg'
+require 'ysql'
 
-conn = PG.connect(
+conn = YSQL.connect(
   host: 'yb',
   port: 5433,
   user: 'yugabyte',

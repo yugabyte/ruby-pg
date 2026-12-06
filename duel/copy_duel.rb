@@ -12,14 +12,14 @@ ROWS = Array.new(100) do |i|
 end.freeze
 
 duel "copy: encode 100 rows with TextEncoder::CopyRow" do
-	once { @encoder = PG::TextEncoder::CopyRow.new }
+	once { @encoder = YSQL::TextEncoder::CopyRow.new }
 	ROWS.each { |row| @encoder.encode(row) }
 end
 
 duel "copy: decode 100 lines with TextDecoder::CopyRow" do
 	once do
-		@decoder = PG::TextDecoder::CopyRow.new
-		encoder = PG::TextEncoder::CopyRow.new
+		@decoder = YSQL::TextDecoder::CopyRow.new
+		encoder = YSQL::TextEncoder::CopyRow.new
 		@lines = ROWS.map { |row| encoder.encode(row) }
 	end
 	@lines.each { |line| @decoder.decode(line) }
@@ -28,8 +28,8 @@ end
 copy_table = lambda do
 	@conn = pg_connection
 	@conn.exec("CREATE TEMP TABLE copied (id int, name text, note text, other text, score text)")
-	columns = PG::TypeMapByColumn.new([PG::TextEncoder::Integer.new, nil, nil, nil, nil])
-	@encoder = PG::TextEncoder::CopyRow.new(type_map: columns)
+	columns = YSQL::TypeMapByColumn.new([YSQL::TextEncoder::Integer.new, nil, nil, nil, nil])
+	@encoder = YSQL::TextEncoder::CopyRow.new(type_map: columns)
 end
 
 # Each iteration's rows are rolled back, so the table never grows.
@@ -48,8 +48,8 @@ end
 
 copy_out = lambda do
 	@conn = pg_connection
-	columns = PG::TypeMapByColumn.new([PG::TextDecoder::Integer.new, nil, PG::TextDecoder::Float.new])
-	@decoder = PG::TextDecoder::CopyRow.new(type_map: columns)
+	columns = YSQL::TypeMapByColumn.new([YSQL::TextDecoder::Integer.new, nil, YSQL::TextDecoder::Float.new])
+	@decoder = YSQL::TextDecoder::CopyRow.new(type_map: columns)
 end
 
 duel "copy: COPY 100 rows out with a decoder", setup: copy_out, teardown: -> { @conn.close } do
