@@ -14,9 +14,9 @@ describe YSQL do
 
 	it "can format the pg version" do
 		expect(YSQL.version_string ).to be_an(String )
-		expect(YSQL.version_string ).to match(/PG \d+\.\d+\.\d+/)
+		expect(YSQL.version_string ).to match(/YSQL \d+(\.\d+)+/)
 		expect(YSQL.version_string(true) ).to be_an(String )
-		expect(YSQL.version_string(true) ).to match(/PG \d+\.\d+\.\d+/)
+		expect(YSQL.version_string(true) ).to match(/YSQL \d+(\.\d+)+/)
 	end
 
 	it "can select which of both security libraries to initialize" do
