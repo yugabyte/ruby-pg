@@ -47,6 +47,10 @@ class YSQL::Connection
 		hash.map { |k,v| "#{k}=#{quote_connstr(v)}" }.join( ' ' )
 	end
 
+	LB_OPTIONS = %i[load_balance topology_keys yb_servers_refresh_interval fallback_to_topology_keys_only failed_host_reconnect_delay_secs].freeze
+	LB_URL_OPTION_RE = /[?&](#{LB_OPTIONS.join('|')})=/.freeze
+	private_constant :LB_OPTIONS, :LB_URL_OPTION_RE
+
 	# Shareable program name for Ractor
 	PROGRAM_NAME = $PROGRAM_NAME.dup.freeze
 	private_constant :PROGRAM_NAME
@@ -75,14 +79,18 @@ class YSQL::Connection
 			hash_arg[:port] = 5433
 		end
 
-		lb_props = {}
+		# nil unless load balancing is requested. LoadBalanceService keeps
+		# process-global state and isn't usable from a non-main Ractor, so it
+		# is only called when an LB option is present.
+		lb_props = nil
 		if args.length == 1
 			case args.first.to_s
 			when /=/, /:\/\//
 				# Option or URL string style
 				conn_string = args.first.to_s
-				# extract and parse lb properties from conn_string
-				conn_string, lb_props = YSQL::LoadBalanceService.parse_lb_args_from_url conn_string
+				if conn_string =~ LB_URL_OPTION_RE
+					conn_string, lb_props = YSQL::LoadBalanceService.parse_lb_args_from_url conn_string
+				end
 				iopts = YSQL::Connection.conninfo_parse(conn_string).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
 			else
 				# Positional parameters (only host given)
@@ -100,7 +108,9 @@ class YSQL::Connection
 			iopts.delete(:tty) # ignore obsolete tty parameter
 		end
 
-		lb_props = YSQL::LoadBalanceService.parse_connect_lb_args hash_arg unless hash_arg.empty?
+		if LB_OPTIONS.any? { |k| hash_arg.key?(k) }
+			lb_props = YSQL::LoadBalanceService.parse_connect_lb_args hash_arg
+		end
 
 		iopts.merge!( hash_arg )
 
