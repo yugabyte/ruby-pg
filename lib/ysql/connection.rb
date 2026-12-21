@@ -75,9 +75,6 @@ class YSQL::Connection
 	def self.parse_connect_args_and_return_lb_props( *args )
 		hash_arg = args.last.is_a?( Hash ) ? args.pop.transform_keys(&:to_sym) : {}
 		iopts = {}
-		if not hash_arg.empty? and not hash_arg.key?(:port)
-			hash_arg[:port] = 5433
-		end
 
 		# nil unless load balancing is requested. LoadBalanceService keeps
 		# process-global state and isn't usable from a non-main Ractor, so it
@@ -106,6 +103,12 @@ class YSQL::Connection
 				iopts[ k.to_sym ] = v if v
 			end
 			iopts.delete(:tty) # ignore obsolete tty parameter
+		end
+
+		# Default to the YSQL port only when no port was given at all; a port
+		# from the string or positional arguments must not be overridden.
+		if not hash_arg.empty? and not hash_arg.key?(:port) and not iopts.key?(:port)
+			hash_arg[:port] = 5433
 		end
 
 		if LB_OPTIONS.any? { |k| hash_arg.key?(k) }
