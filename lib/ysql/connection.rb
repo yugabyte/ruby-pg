@@ -31,7 +31,8 @@ require_relative 'load_balance_service'
 class YSQL::Connection
 
 	# The order the options are passed to the ::connect method.
-	CONNECT_ARGUMENT_ORDER = %w[host port options tty dbname user password load_balance topology_keys yb_servers_refresh_interval fallback_to_topology_keys_only failed_host_reconnect_delay_secs].freeze
+	# The YB load-balance options are accepted only in a Hash or URL, not as positional arguments.
+	CONNECT_ARGUMENT_ORDER = %w[host port options tty dbname user password].freeze
 	private_constant :CONNECT_ARGUMENT_ORDER
 
 	### Quote a single +value+ for use in a connection-parameter string.
