@@ -309,9 +309,9 @@ describe YSQL::Tuple do
 	end
 
 	it "should override #inspect" do
-		expect( tuple1.inspect ).to eq('#<PG::Tuple column1: "2", column2: "b">')
-		expect( tuple2.inspect ).to eq('#<PG::Tuple a: 1, b: true, b: "3">')
-		expect( tuple2sym.inspect ).to eq('#<PG::Tuple a: 1, b: true, b: "3">')
+		expect( tuple1.inspect ).to eq('#<YSQL::Tuple column1: "2", column2: "b">')
+		expect( tuple2.inspect ).to eq('#<YSQL::Tuple a: 1, b: true, b: "3">')
+		expect( tuple2sym.inspect ).to eq('#<YSQL::Tuple a: 1, b: true, b: "3">')
 		expect{ tuple_empty.inspect }.to raise_error(TypeError)
 	end
 

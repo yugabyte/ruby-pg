@@ -62,7 +62,7 @@ describe YSQL::TypeMapByColumn do
 
 	it "should respond to inspect" do
 		cm = YSQL::TypeMapByColumn.new([textdec_int, textenc_string, textdec_float, pass_through_type, YSQL::TextEncoder::Float.new, nil] ).freeze
-		expect( cm.inspect ).to eq( "#<PG::TypeMapByColumn INT4:TD TEXT:TE FLOAT4:TD pass_through:BD PG::TextEncoder::Float:TE nil>" )
+		expect( cm.inspect ).to eq( "#<YSQL::TypeMapByColumn INT4:TD TEXT:TE FLOAT4:TD pass_through:BD YSQL::TextEncoder::Float:TE nil>" )
 	end
 
 	it "should retrieve it's oids" do

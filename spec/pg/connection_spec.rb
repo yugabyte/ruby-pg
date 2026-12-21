@@ -29,7 +29,7 @@ describe YSQL::Connection do
 
 	it "shouldn't be shareable for Ractor", :ractor do
 		c = YSQL.connect(@conninfo)
-		expect{ Ractor.make_shareable(c) }.to raise_error(Ractor::Error, /PG::Connection/)
+		expect{ Ractor.make_shareable(c) }.to raise_error(Ractor::Error, /YSQL::Connection/)
 	ensure
 		c&.finish
 	end
@@ -49,13 +49,13 @@ describe YSQL::Connection do
 
 	describe "#inspect", :without_transaction do
 		it "should print host, port and user of a fresh connection, but not more" do
-			expect( @conn.inspect ).to match(/<PG::Connection:[0-9a-fx]+ host=localhost port=#{@port} user=\w*>/)
+			expect( @conn.inspect ).to match(/<YSQL::Connection:[0-9a-fx]+ host=localhost port=#{@port} user=\w*>/)
 		end
 
 		it "should tell about finished connection" do
 			conn = YSQL.connect(@conninfo)
 			conn.finish
-			expect( conn.inspect ).to match(/<PG::Connection:[0-9a-fx]+ finished>/)
+			expect( conn.inspect ).to match(/<YSQL::Connection:[0-9a-fx]+ finished>/)
 		end
 
 		it "should tell about connection status" do
@@ -85,22 +85,22 @@ describe YSQL::Connection do
 
 		it "should tell about non default type_map_for_results" do
 			@conn.type_map_for_results = YSQL::TypeMapByColumn.new([])
-			expect( @conn.inspect ).to match(/ type_map_for_results=#<PG::TypeMapByColumn:[0-9a-fx]+>/)
+			expect( @conn.inspect ).to match(/ type_map_for_results=#<YSQL::TypeMapByColumn:[0-9a-fx]+>/)
 		end
 
 		it "should tell about non default type_map_for_queries" do
 			@conn.type_map_for_queries = YSQL::TypeMapByColumn.new([])
-			expect( @conn.inspect ).to match(/ type_map_for_queries=#<PG::TypeMapByColumn:[0-9a-fx]+>/)
+			expect( @conn.inspect ).to match(/ type_map_for_queries=#<YSQL::TypeMapByColumn:[0-9a-fx]+>/)
 		end
 
 		it "should tell about encoder_for_put_copy_data" do
 			@conn.encoder_for_put_copy_data = YSQL::TextEncoder::CopyRow.new
-			expect( @conn.inspect ).to match(/ encoder_for_put_copy_data=#<PG::TextEncoder::CopyRow:[0-9a-fx]+>/)
+			expect( @conn.inspect ).to match(/ encoder_for_put_copy_data=#<YSQL::TextEncoder::CopyRow:[0-9a-fx]+>/)
 		end
 
 		it "should tell about decoder_for_get_copy_data" do
 			@conn.decoder_for_get_copy_data = YSQL::TextDecoder::CopyRow.new
-			expect( @conn.inspect ).to match(/ decoder_for_get_copy_data=#<PG::TextDecoder::CopyRow:[0-9a-fx]+>/)
+			expect( @conn.inspect ).to match(/ decoder_for_get_copy_data=#<YSQL::TextDecoder::CopyRow:[0-9a-fx]+>/)
 		end
 	end
 
@@ -297,7 +297,7 @@ describe YSQL::Connection do
 				expect( conn_name ).to include( prg[-10..-1] )
 				expect( conn_name.length ).to be <= 64
 			ensure
-				YSQL::Connection.class_eval("PROGRAM_NAME=PG.make_shareable(#{old_script_name.inspect})")
+				YSQL::Connection.class_eval("PROGRAM_NAME=YSQL.make_shareable(#{old_script_name.inspect})")
 			end
 		end
 	end
