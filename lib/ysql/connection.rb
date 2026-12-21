@@ -358,17 +358,30 @@ class YSQL::Connection
 		exec "COMMIT" unless rollback
 	end
 
+	YB_CONNDEFAULTS = YSQL.make_shareable([
+		{:keyword=>"load_balance", :label=>"YB-Load-Balance", :dispchar=>"", :dispsize=>5},
+		{:keyword=>"topology_keys", :label=>"YB-Topology-Keys", :dispchar=>"", :dispsize=>64},
+		{:keyword=>"yb_servers_refresh_interval", :label=>"YB-Refresh-Interval", :dispchar=>"", :dispsize=>3},
+		{:keyword=>"fallback_to_topology_keys_only", :label=>"YB-Fallback-To-Topology-Keys-Only", :dispchar=>"", :dispsize=>5},
+		{:keyword=>"failed_host_reconnect_delay_secs", :label=>"YB-Failed-Host-Reconnect-Delay", :dispchar=>"", :dispsize=>3},
+	])
+	private_constant :YB_CONNDEFAULTS
+
+	class << self
+		alias libpq_conndefaults conndefaults
+		private :libpq_conndefaults
+
+		### libpq's connection defaults plus the YB load-balance options, so that
+		### the class and instance methods agree.
+		def conndefaults
+			libpq_conndefaults + YB_CONNDEFAULTS.map(&:dup)
+		end
+	end
+
 	### Returns an array of Hashes with connection defaults. See ::conndefaults
 	### for details.
 	def conndefaults
-		original = self.class.conndefaults
-		original << {:keyword=>"load_balance", :label=>"YB-Load-Balance", :dispchar=>"", :dispsize=>5}
-		original << {:keyword=>"topology_keys", :label=>"YB-Topology-Keys", :dispchar=>"", :dispsize=>64}
-		original << {:keyword=>"yb_servers_refresh_interval", :label=>"YB-Refresh-Interval", :dispchar=>"", :dispsize=>3}
-		original << {:keyword=>"fallback_to_topology_keys_only", :label=>"YB-Fallback-To-Topology-Keys-Only", :dispchar=>"", :dispsize=>5}
-		original << {:keyword=>"failed_host_reconnect_delay_secs", :label=>"YB-Failed-Host-Reconnect-Delay", :dispchar=>"", :dispsize=>3}
-
-		original
+		return self.class.conndefaults
 	end
 
 	### Return the Postgres connection defaults structure as a Hash keyed by option
