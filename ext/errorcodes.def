@@ -88,6 +88,11 @@
   register_error_class( "0Z002", klass );
 }
 {
+  VALUE klass = define_error_class( "InvalidArgumentForXquery", NULL );
+  register_error_class( "10608", klass );
+  register_error_class( "10", klass );
+}
+{
   VALUE klass = define_error_class( "CaseNotFound", NULL );
   register_error_class( "20000", klass );
   register_error_class( "20", klass );
@@ -283,6 +288,10 @@
   register_error_class( "22P05", klass );
 }
 {
+  VALUE klass = define_error_class( "DatumVersionMismatch", "22" );
+  register_error_class( "22P07", klass );
+}
+{
   VALUE klass = define_error_class( "NotAnXmlDocument", "22" );
   register_error_class( "2200L", klass );
 }
@@ -452,6 +461,10 @@
 {
   VALUE klass = define_error_class( "IdleInTransactionSessionTimeout", "25" );
   register_error_class( "25P03", klass );
+}
+{
+  VALUE klass = define_error_class( "TransactionTimeout", "25" );
+  register_error_class( "25P04", klass );
 }
 {
   VALUE klass = define_error_class( "InvalidSqlStatementName", NULL );
@@ -886,9 +899,8 @@
   register_error_class( "58P02", klass );
 }
 {
-  VALUE klass = define_error_class( "SnapshotTooOld", NULL );
-  register_error_class( "72000", klass );
-  register_error_class( "72", klass );
+  VALUE klass = define_error_class( "FileNameTooLong", "58" );
+  register_error_class( "58P03", klass );
 }
 {
   VALUE klass = define_error_class( "ConfigFileError", NULL );

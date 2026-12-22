@@ -114,7 +114,7 @@ class Scheduler
 		close(true)
 	end
 
-	def close(internal = false)
+	def close(internal = true)
 		# $stderr.puts [__method__, Fiber.current].inspect
 
 		unless internal
@@ -196,7 +196,7 @@ class Scheduler
 
 		Fiber.yield
 	ensure
-		# Remove from @waiting in the case event occured before the timeout expired:
+		# Remove from @waiting in the case event occurred before the timeout expired:
 		@waiting.delete(fiber) if duration
 		@readable.delete(io) if readable
 		@writable.delete(io) if writable
@@ -253,6 +253,15 @@ class Scheduler
 
 		@lock.synchronize do
 			@ready << fiber
+		end
+
+		io = @urgent.last
+		io.write_nonblock('.')
+	end
+
+	def fiber_interrupt(target, _exception)
+		@lock.synchronize do
+			@ready << target
 		end
 
 		io = @urgent.last

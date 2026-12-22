@@ -1,29 +1,44 @@
 name: Binary gems
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
   schedule:
     - cron: "0 5 * * 3" # At 05:00 on Wednesday # https://crontab.guru/#0_5_*_*_3
+  push:
+    branches:
+      - master
+    tags:
+      - "*.*.*"
+  pull_request:
+    types: [opened, synchronize]
+    branches:
+      - "*"
+permissions:
+  contents: read
 
 jobs:
-  job_build_x64:
+  rcd_build:
     name: Build
     runs-on: ubuntu-latest
+    # env:
+      # RCD_IMAGE_VERSION: snapshot
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: "x64-mingw-ucrt"
-          - platform: "x64-mingw32"
-          - platform: "x86-mingw32"
+          - platform: "x86_64-linux"
+          - platform: "x86_64-linux-musl"
+          - platform: "aarch64-linux"
+          - platform: "aarch64-linux-musl"
+          - platform: "x86_64-darwin"
+          - platform: "arm64-darwin"
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3"
+          ruby-version: "4.0"
       - run: bundle install
 
       - name: Create a dummy cert to satisfy the build
@@ -34,84 +49,196 @@ jobs:
           cp gem-public_cert.pem ~/.gem/gem-public_cert.pem
 
       - name: Build binary gem
-        run: bundle exec rake gem:windows:${{ matrix.platform }}
+        run: bundle exec rake gem:native:${{ matrix.platform }}
 
       - name: Upload binary gem
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
-          name: binary-gem
+          name: binary-gem-${{ matrix.platform }}
           path: pkg/*.gem
 
   job_test_binary:
     name: Test
-    needs: job_build_x64
+    needs: rcd_build
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            ruby: "3.3"
+            ruby: "4.0"
             platform: "x64-mingw-ucrt"
-            PGVERSION: 16.0-1-windows-x64
           - os: windows-latest
-            ruby: "3.1.4-1"
-            platform: "x86-mingw32"
-            PGVERSION: 10.20-1-windows
-          - os: windows-latest
-            ruby: "2.5"
-            platform: "x64-mingw32"
-            PGVERSION: 10.20-1-windows
+            ruby: "3.2"
+            platform: "x64-mingw-ucrt"
+            PGVERSION: 16.6-1-windows-x64
+          - os: ubuntu-latest
+            ruby: "4.0"
+            platform: "x86_64-linux"
+          - os: ubuntu-24.04
+            ruby: "3.1"
+            platform: "x86_64-linux"
+          - os: ubuntu-24.04-arm
+            ruby: "4.0"
+            platform: "aarch64-linux"
+          - os: ubuntu-24.04-arm
+            ruby: "3.1"
+            platform: "aarch64-linux"
+          - os: macos-latest
+            ruby: "4.0"
+            platform: "arm64-darwin"
+          - os: macos-latest
+            ruby: "3.1"
+            platform: "arm64-darwin"
+          - os: macos-15-intel
+            ruby: "4.0"
+            platform: "x86_64-darwin"
+          - os: macos-15-intel
+            ruby: "3.1"
+            platform: "x86_64-darwin"
 
     runs-on: ${{ matrix.os }}
     env:
       PGVERSION: ${{ matrix.PGVERSION }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - name: Set up Ruby
-        if: matrix.platform != 'x86-mingw32'
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby-pkgs@v1
         with:
           ruby-version: ${{ matrix.ruby }}
-
-      - name: Set up 32 bit x86 Ruby
-        if: matrix.platform == 'x86-mingw32'
-        run: |
-          $(new-object net.webclient).DownloadFile("https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-${{ matrix.ruby }}/rubyinstaller-${{ matrix.ruby }}-x86.exe", "$pwd/ruby-setup.exe")
-          cmd /c ruby-setup.exe /currentuser /verysilent /dir=C:/Ruby-${{ matrix.ruby }}
-          echo "c:/ruby-${{ matrix.ruby }}/bin"  | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-          c:/ruby-${{ matrix.ruby }}/bin/ridk enable
-          c:/msys64/usr/bin/bash -lc "pacman -S --noconfirm --needed make `${MINGW_PACKAGE_PREFIX}-pkgconf `${MINGW_PACKAGE_PREFIX}-libyaml `${MINGW_PACKAGE_PREFIX}-gcc `${MINGW_PACKAGE_PREFIX}-make"
-          echo "C:/msys64/$env:MSYSTEM_PREFIX/bin"  | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          apt-get: "postgresql" # Ubuntu
+          brew: "postgresql"    # macOS
+          mingw: "postgresql"   # Windows mingw / mswin /ucrt
 
       - name: Download gem from build job
-        uses: actions/download-artifact@v3
+        uses: actions/download-artifact@v8
         with:
-          name: binary-gem
+          name: binary-gem-${{ matrix.platform }}
+
+      - run: bundle install
+      - run: gem install --local pg-*${{ matrix.platform }}.gem --verbose
 
       - name: Download PostgreSQL
+        if: ${{ matrix.os == 'windows-latest' && matrix.PGVERSION }}
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           function Unzip {
               param([string]$zipfile, [string]$outpath)
               [System.IO.Compression.ZipFile]::ExtractToDirectory($zipfile, $outpath)
           }
-
-          $(new-object net.webclient).DownloadFile("http://get.enterprisedb.com/postgresql/postgresql-$env:PGVERSION-binaries.zip", "postgresql-binaries.zip")
+          $(new-object net.webclient).DownloadFile("https://get.enterprisedb.com/postgresql/postgresql-$env:PGVERSION-binaries.zip", "postgresql-binaries.zip")
           Unzip "postgresql-binaries.zip" "."
           echo "$pwd/pgsql/bin"  | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: set PGUSER
+        if: ${{ matrix.os == 'windows-latest' }}
+        run: |
           echo "PGUSER=$env:USERNAME"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "PGPASSWORD="  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - run: echo $env:PATH
-      - run: gem update --system 3.3.26
-      - run: bundle install
-      - run: gem install --local pg-*${{ matrix.platform }}.gem --verbose
       - name: Run specs
-        run: ruby -rpg -S rspec -fd spec/**/*_spec.rb
+        if: ${{ matrix.os != 'windows-latest' }}
+        run: ruby -rpg -S rspec -fd spec/*_spec.rb spec/**/*_spec.rb
+      - name: Run specs
+        if: ${{ matrix.os == 'windows-latest' }}
+        run: |
+          ridk enable
+          ruby -rpg -S rspec -fd spec/*_spec.rb spec/**/*_spec.rb
 
       - name: Print logs if job failed
         if: ${{ failure() && matrix.os == 'windows-latest' }}
         run: |
           ridk enable
           find "$(ruby -e"puts RbConfig::CONFIG[%q[libdir]]")" -name mkmf.log -print0 | xargs -0 cat
+          find -name setup.log  -print0 | xargs -0 cat
+
+
+  job_binary_multiarch:
+    name: multiarch (${{matrix.gem_platform}} on ${{matrix.from_image}} ${{matrix.image_platform}})
+    needs: rcd_build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - from_image: fedora:39
+            image_platform: linux/x86_64
+            gem_platform: x86_64-linux
+            dockerfile: centos
+          - from_image: alpine
+            image_platform: linux/x86_64
+            gem_platform: x86_64-linux-musl
+            dockerfile: alpine
+          - from_image: alpine
+            image_platform: linux/arm64
+            gem_platform: aarch64-linux-musl
+            dockerfile: alpine
+            os: ubuntu-24.04-arm
+          - from_image: alpine
+            image_platform: linux/x86_64
+            gem_platform: x86_64-linux
+            dockerfile: alpine
+            docker_arg: "--build-arg with_pkg=gcompat"
+          - from_image: alpine
+            image_platform: linux/arm64
+            gem_platform: aarch64-linux
+            dockerfile: alpine
+            docker_arg: "--build-arg with_pkg=gcompat"
+            os: ubuntu-24.04-arm
+
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download gem-${{ matrix.gem_platform }}
+        uses: actions/download-artifact@v8
+        with:
+          name: binary-gem-${{ matrix.gem_platform }}
+      - name: Build image and Run tests
+        run: |
+          docker build --rm --platform ${{matrix.image_platform}} --build-arg from_image=${{matrix.from_image}} ${{matrix.docker_arg}} -t ruby-test -f spec/env/Dockerfile.${{matrix.dockerfile}} .
+          docker run --rm -t --network=host -v `pwd`:/build ruby-test
+
+  job_binary_yugabyte:
+    name: yugabyte (${{matrix.gem_platform}}
+    needs: rcd_build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gem_platform: x86_64-linux
+
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download gem-${{ matrix.gem_platform }}
+        uses: actions/download-artifact@v8
+        with:
+          name: binary-gem-${{ matrix.gem_platform }}
+      - name: Build image and Run tests
+        run: |
+          sudo apt-get install -y docker.io docker-compose
+          cp -v  pg-*.gem   misc/yugabyte/
+          cd misc/yugabyte
+          docker compose up --abort-on-container-exit  --exit-code-from pg
+
+  job_binary_too_old_glibc:
+    name: GLIBC
+    needs: rcd_build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gem_platform: x86_64-linux
+
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download gem-${{ matrix.gem_platform }}
+        uses: actions/download-artifact@v8
+        with:
+          name: binary-gem-${{ matrix.gem_platform }}
+      - name: Build image and Run tests
+        run: |
+          sudo apt-get install -y docker.io docker-compose
+          cp -v  pg-*.gem   misc/glibc/
+          cd misc/glibc
+          docker compose up --abort-on-container-exit  --exit-code-from pg

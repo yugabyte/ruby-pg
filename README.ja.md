@@ -1,8 +1,8 @@
 # yugabytedb-ysql
 
 * ホーム :: https://github.com/ged/ruby-pg
-* ドキュメント :: http://deveiate.org/code/pg （英語）、 https://deveiate.org/code/pg/README_ja_md.html （日本語）
-* 変更履歴 :: link:/History.md
+* ドキュメント :: http://deveiate.org/code/pg/README_md.html （英語）、 https://deveiate.org/code/pg/README_ja_md.html （日本語）
+* 変更履歴 :: link:/CHANGELOG.md
 
 [![https://gitter.im/ged/ruby-pg
 でチャットに参加](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/ged/ruby-pg?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
@@ -12,17 +12,16 @@
 
 Pgは[PostgreSQL
 RDBMS](http://www.postgresql.org/)へのRubyのインターフェースです。[PostgreSQL
-9.3以降](http://www.postgresql.org/support/versioning/)で動作します。
+10以降](http://www.postgresql.org/support/versioning/)で動作します。
 
 簡単な使用例は次の通りです。
-
 ```ruby
   #!/usr/bin/env ruby
 
-  require 'ysql'
+  require 'pg'
 
   # データベースへの現在の接続を表に出力します
-  conn = YSQL.connect( dbname: 'sales' )
+  conn = PG.connect( dbname: 'sales' )
   conn.exec( "SELECT * FROM pg_stat_activity" ) do |result|
     puts "     PID | User             | Query"
     result.each do |row|
@@ -31,6 +30,10 @@ RDBMS](http://www.postgresql.org/)へのRubyのインターフェースです。
     end
   end
 ```
+
+問い合わせのメソッドについては PG::Connection クラスを、問い合わせの結果を取り回す際の情報については PG::Result
+クラスを参照してください。
+
 
 ## ビルド状況
 
@@ -42,10 +45,76 @@ Actionsのビルド状況](https://github.com/ged/ruby-pg/actions/workflows/sour
 
 ## 要件
 
-* Ruby 2.5かそれより新しいバージョン
-* PostgreSQL 9.3.xかそれ以降のバージョン（ヘッダー付属のもの、例えば-devの名前のパッケージ）。
+* Ruby 3.1かそれより新しいバージョン
+* PostgreSQL 10.x以降
+* ソースからgemをインストールする場合：-devのパッケージなど、ヘッダ付きのlibpq
 
-それより前のバージョンのRubyやPostgreSQLでも通常は同様に動作しますが、定期的なテストはされていません。
+
+## インストール方法
+
+RubyGemsを経由してインストールするには以下とします。
+
+    gem install pg
+
+こうするとバイナリgem、とりわけ実行しているプラットフォームに固有のものが既定でインストールされます。
+
+### バイナリgem
+
+バイナリgemは実行中のシステムのlibpqパッケージに依存しません。
+組込みでlibpqを持ちます。
+
+`x86_64-linux`と`aarch64-linux`のプラットフォームのgemはAlpine
+Linuxで走りますが、`gcompat`パッケージが要求されます。一方、`*-linux-musl`のプラットフォームのネイティブgemはその依存関係なしに動作します。
+
+バイナリgemが対応していない用途が1つあり、それが[LDAPからの接続オプション](https://www.postgresql.org/docs/current/libpq-ldap.html)の取得です。
+これに対応するには`libldap`が必要でしょうが、沢山の依存関係があります。
+広く使われている機能のようにも対応する価値があるとも思われません。
+必要であれば、ソースgemに強制できます。
+
+### ソースgem
+
+ソースgemは次のように強制できます。
+
+    gem uninstall pg --all
+    gem install pg --platform ruby
+
+Postgresと一緒にインストールされた'pg_config'プログラムへのパスを指定する必要があるかもしれません。
+
+    gem install pg -- --with-pg-config=<path to pg_config>
+
+Bundlerを介してインストールした場合は次のようにコンパイルのためのヒントを与えられます。
+
+    bundle config build.pg --with-pg-config=<path to pg_config>
+
+### Bundler
+
+必要なプラットフォームとソースgemがbundlerにより取得されることを確実にするためには、次のように加えられます。
+
+```
+bundle lock --add-platform x86_64-linux
+bundle lock --add-platform arm64-darwin
+bundle lock --add-platform x64-mingw-ucrt
+bundle lock --add-platform ruby
+bundle package --all-platforms
+```
+
+`bundle package`の再実行は`bundle
+update`後にも必須であり、これはすべてのプラットフォームの新しい特定のgemを取得するためです。
+
+バイナリgemが何らかの理由で動作しないなら、Gemfileでソースgemの利用を簡単に強制できます。
+
+```
+gem "pg", force_ruby_platform: true
+```
+
+### その他
+
+MacOS Xへインストールする詳しい情報については README-OS_X.rdoc を、Windows用のビルドやインストールの説明については
+README-Windows.rdoc を参照してください。
+
+詰まったときやただ何か喋りたいときのために[Google+グループ](http://goo.gl/TFy1U)と[メーリングリスト](http://groups.google.com/group/ruby-pg)もあります。
+
+署名されたgemとしてインストールしたい場合は、リポジトリの[`certs`ディレクトリ](https://github.com/ged/ruby-pg/tree/master/certs)にgemの署名をする公開証明書があります。
 
 
 ## バージョン管理
@@ -57,57 +126,35 @@ Actionsのビルド状況](https://github.com/ged/ruby-pg/actions/workflows/sour
 例えば次の通りです。
 
 ```ruby
-  spec.add_dependency 'yugabytedb-ysql', '~> 1.0'
+  spec.add_dependency 'pg', '~> 1.0'
 ```
-
-## インストール方法
-
-RubyGemsを経由してインストールするには以下とします。
-
-    gem install yugabytedb-ysql
-
-Postgresと一緒にインストールされた'pg_config'プログラムへのパスを指定する必要があるかもしれません。
-
-    gem install yugabytedb-ysql -- --with-pg-config=<path to pg_config>
-
-Bundlerを介してインストールした場合は次のようにコンパイルのためのヒントを与えられます。
-
-    bundle config build.pg --with-pg-config=<path to pg_config>
-
-MacOS Xへインストールする詳しい情報については README-OS_X.rdoc を、Windows用のビルドやインストールの説明については
-README-Windows.rdoc を参照してください。
-
-詰まったときやただ何か喋りたいときのために[Google+グループ](http://goo.gl/TFy1U)と[メーリングリスト](http://groups.google.com/group/ruby-pg)もあります。
-
-署名されたgemとしてインストールしたい場合は、リポジトリの[`certs`ディレクトリ](https://github.com/ged/ruby-pg/tree/master/certs)にgemの署名をする公開証明書があります。
 
 
 ## 型変換
 
-Pgでは任意でRubyと素のCコードにある結果の値やクエリ引数の型変換ができます。
+Pgでは任意でRubyと素のCコードにある結果の値や問い合わせ引数の型変換ができます。
 こうすることでデータベースとのデータの往来を加速させられます。
 なぜなら文字列のアロケーションが減り、（比較的遅い）Rubyのコードでの変換部分が省かれるからです。
 
 とても基本的な型変換は次のようにできます。
-
 ```ruby
-    conn.type_map_for_results = YSQL::BasicTypeMapForResults.new conn
-# ……これは結果の値の対応付けに作用します。
-conn.exec("select 1, now(), '{2,3}'::int[]").values
-# => [[1, 2014-09-21 20:51:56 +0200, [2, 3]]]
+    conn.type_map_for_results = PG::BasicTypeMapForResults.new conn
+    # ……これは結果の値の対応付けに作用します。
+    conn.exec("select 1, now(), '{2,3}'::int[]").values
+        # => [[1, 2014-09-21 20:51:56 +0200, [2, 3]]]
 
-conn.type_map_for_queries = YSQL::BasicTypeMapForQueries.new conn
-# ……そしてこれは引数値の対応付けのためのものです。
-conn.exec_params("SELECT $1::text, $2::text, $3::text", [1, 1.23, [2, 3]]).values
-# => [["1", "1.2300000000000000E+00", "{2,3}"]]
+    conn.type_map_for_queries = PG::BasicTypeMapForQueries.new conn
+    # ……そしてこれは引数値の対応付けのためのものです。
+    conn.exec_params("SELECT $1::text, $2::text, $3::text", [1, 1.23, [2,3]]).values
+        # => [["1", "1.2300000000000000E+00", "{2,3}"]]
 ```
 
 しかしPgの型変換はかなり調整が効きます。2層に分かれているのがその理由です。
 
-### エンコーダーとデコーダー (ext/pg_*coder.c, lib/pg/*coder.rb)
+### エンコーダーとデコーダー (ext/pg_\*coder.c, lib/pg/\*coder.rb)
 
 こちらはより低層で、DBMSへ転送するためにRubyのオブジェクトを変換するエンコーディングクラスと、取得してきたデータをRubyのオブジェクトに変換し戻すデコーディングクラスが含まれています。
-クラスはそれぞれの形式によって名前空間 PG::TextEncoder, PG::TextDecoder, PG::BinaryEncoder, そして
+クラスはそれぞれの形式によって名前空間 PG::TextEncoder, PG::TextDecoder, PG::BinaryEncoder,
 PG::BinaryDecoder に分かれています。
 
 エンコーダーないしデコーダーオブジェクトにOIDデータ型や形式コード（テキストないしバイナリ）や任意で名前を割り当てることができます。
@@ -147,13 +194,14 @@ Binary Encoder、BD = Binary Decoder）。
       [現地時間](rdoc-ref:PG::BinaryEncoder::TimestampLocal)、[UTC](rdoc-ref:PG::BinaryEncoder::TimestampUtc)
     * BD:
       [現地時間](rdoc-ref:PG::BinaryDecoder::TimestampLocal)、[UTC](rdoc-ref:PG::BinaryDecoder::TimestampUtc)、[UTCから現地時間へ](rdoc-ref:PG::BinaryDecoder::TimestampUtcToLocal)
-* 日付：[TE](rdoc-ref:PG::TextEncoder::Date)、[TD](rdoc-ref:PG::TextDecoder::Date)、[BE](rdoc-ref:PG::BinaryEncoder::Date)、[BD](rdoc-ref:PG::BinaryDecoder::Date)
+* Date:
+  [TE](rdoc-ref:PG::TextEncoder::Date)、[TD](rdoc-ref:PG::TextDecoder::Date)、[BE](rdoc-ref:PG::BinaryEncoder::Date)、[BD](rdoc-ref:PG::BinaryDecoder::Date)
 * JSONとJSONB:
   [TE](rdoc-ref:PG::TextEncoder::JSON)、[TD](rdoc-ref:PG::TextDecoder::JSON)
 * Inet:
   [TE](rdoc-ref:PG::TextEncoder::Inet)、[TD](rdoc-ref:PG::TextDecoder::Inet)
 * Array:
-  [TE](rdoc-ref:PG::TextEncoder::Array)、[TD](rdoc-ref:PG::TextDecoder::Array)
+  [TE](rdoc-ref:PG::TextEncoder::Array)、[TD](rdoc-ref:PG::TextDecoder::Array)、[BE](rdoc-ref:PG::BinaryEncoder::Array)、[BD](rdoc-ref:PG::BinaryDecoder::Array)
 * 複合型（「行」や「レコード」などとも言います）：[TE](rdoc-ref:PG::TextEncoder::Record)、[TD](rdoc-ref:PG::TextDecoder::Record)
 
 カラム型として使われていませんが、以下のテキスト形式とバイナリ形式もエンコードできます。
@@ -165,14 +213,14 @@ Binary Encoder、BD = Binary Decoder）。
 * SQLの識別子:
   [TE](rdoc-ref:PG::TextEncoder::Identifier)、[TD](rdoc-ref:PG::TextDecoder::Identifier)
 
-### PG::TypeMap とその派生 (ext/pg_type_map*.c, lib/pg/type_map*.rb)
+### TypeMap とその派生 (ext/pg_type_map\*.c, lib/pg/type_map\*.rb)
 
-TypeMapはエンコーダーまたはデコーダーのどちらによってどの値を変換するかを定義します。
-様々な型の対応付け戦略があるので、このクラスにはいくつかの派生が実装されています。
-型変換の特有の需要に合わせてそれらの派生から選んで調整を加えることができます。
+PG::TypeMap はどのエンコーダーないしデコーダーによってどの値が変換されるかを定義します。
+様々な型の対応付けの戦略があり、このクラスの複数の派生により実装されています。
+型変換の特有の需要に合わせてそれらから選んで構成できます。
 既定の型の対応付けは PG::TypeMapAllStrings です。
 
-型の対応付けは、結果の集合それぞれに対し、接続毎ないしクエリ毎に割り当てることができます。
+型の対応付けは、結果の集合それぞれに対し、接続毎ないし問い合わせ毎に割り当てることができます。
 型の対応付けはCOPYの入出力データストリーミングでも使うことができます。
 PG::Connection#copy_data を参照してください。
 
@@ -193,12 +241,14 @@ PG::Connection#copy_data を参照してください。
 * PG::BasicTypeMapForQueries - PG::TypeMapByClass
   によくあるRubyの値クラス用にエンコーダーが入った状態になっています
 
+PG::TypeMap::DefaultTypeMappable#default_type_map
+を設定することで複数の型の対応付けを連鎖させられます。
 
 ## スレッド対応
 
-PGには個々のスレッドが別々の PG::Connection オブジェクトを同時に使えるという点でスレッド安全性があります。
-しかし1つ以上のスレッドから同時にPgのオブジェクトにアクセスすると安全ではありません。
-そのため必ず、毎回新しいスレッドを作るときに新しいデータベースサーバー接続を開くか、スレッド安全性のある方法で接続を管理するActiveRecordのようなラッパーライブラリを使うようにしてください。
+PG には個々のスレッドないしファイバが個々の PG::Connection オブジェクトを並行に使えるという点でスレッド安全です。
+しかしながら1つ以上のスレッドないしファイバから同時に何らかの PG のオブジェクトにアクセスするのは安全ではありません。
+そのため必ず、新しいスレッドないしファイバの一つ一つに対して新しいデータベースサーバー接続を開くか、スレッド安全な方法で接続を管理するActiveRecordのようなラッパーライブラリを使ってください。
 
 以下のようなメッセージが標準エラー出力に表示された場合、恐らく複数のスレッドが1つの接続を使っています。
 
@@ -212,13 +262,12 @@ PGには個々のスレッドが別々の PG::Connection オブジェクトを�
 ## Fiber IOスケジューラー対応
 
 pg-1.3.0以降で、PgはRuby-3.0で導入された`Fiber.scheduler`に完全に対応しています。
-Windowsでは、`Fiber.scheduler`対応はRuby-3.1以降で使えます。
 `Fiber.scheduler`が走らせているスレッドに登録されている場合、起こりうる全てのブロッキングIO操作はそのスケジューラーを経由します。
 同期的であったりブロックしたりするメソッド呼び出しについてもpgが内部的に非同期のlibpqインターフェースを使っているのはそれが理由です。
 またlibpqの組み込み関数に代えてRubyのDNS解決を使っています。
 
-内部的にPgは常にlibpqのノンブロッキング接続モードを使います。
-それからブロッキングモードで走っているように振舞いますが、もし`Fiber.scheduler`が登録されていれば全てのブロッキングIOはそのスケジューラーを通じてRubyで制御されます。
+内部的に Pg は常にlibpqのノンブロッキング接続モードを使います。
+それからブロッキングモードで走っているように振舞いますが、すべてのブロッキングIOが、可能であれば登録された`Fiber.schedular`を通じて、確実にRubyで制御されます。
 `PG::Connection.setnonblocking(true)`が呼ばれたらノンブロッキング状態が有効になったままになりますが、それ以降のブロッキング状態の制御が無効になるので、呼び出しているプログラムはブロッキング状態を自力で制御しなければなりません。
 
 この規則の1つの例外には、`PG::Connection#lo_create`や外部ライブラリを使う認証メソッド（GSSAPI認証など）のような、大きめのオブジェクト用のメソッドがあります。これらは`Fiber.scheduler`と互換性がないため、ブロッキング状態は登録されたIOスケジューラに渡されません。つまり操作は適切に実行されますが、IO待ち状態に別のIOを扱うFiberから使用を切り替えてくることができなくなります。

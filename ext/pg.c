@@ -46,6 +46,7 @@
  */
 
 #include "pg.h"
+#include "pg_util.h"
 
 int pg_skip_deprecation_warning;
 VALUE rb_mPG;
@@ -182,6 +183,58 @@ pg_get_rb_encoding_as_pg_encoding( rb_encoding *enc )
 	return encname;
 }
 
+/*
+ * Raise an error if encoding isn't safe to walk byte-wise.
+ *
+ * Safe encodings are single byte encodings or UTF-8, whose multibyte characters never contain ASCII bytes.
+ *
+ * Client encodings like SJIS, BIG5, GBK and GB18030 allow ASCII bytes (for instance 0x5C backslash) as the trail byte of a multibyte character.
+ * Such bytes must not be escaped or treated as special when generating or parsing SQL/COPY text, otherwise the escaping is shifted by one byte.
+ * For these reasons PostgreSQL doesn't allow them as server/database encoding, but it allows them as client/connection encodings.
+ */
+void pg_validate_safe_ascii_scanning_encoding(int encidx) {
+	rb_encoding *enc;
+	const char *name;
+
+	/* Fast path for UTF-8, US-ASCII, and ASCII-8BIT (BINARY / SQL_ASCII) */
+	if (encidx == rb_utf8_encindex() ||
+		encidx == rb_usascii_encindex() ||
+		encidx == rb_ascii8bit_encindex()) {
+		return;
+		}
+
+		enc = rb_enc_from_index(encidx);
+	if (!enc) {
+		rb_raise(rb_eArgError, "Invalid encoding index: %d", encidx);
+	}
+
+	/* Single-byte ASCII-compatible encodings (e.g., LATIN1..10, WIN1250..1258, KOI8R/U) are safe */
+	if (rb_enc_asciicompat(enc) && rb_enc_mbmaxlen(enc) == 1) {
+		return;
+	}
+
+	/*
+	 * Allow only PostgreSQL-supported EUC multibyte encodings whose trailing bytes
+	 * are guaranteed to be >= 0x80:
+	 */
+	name = rb_enc_name(enc);
+	if (rbpg_strncasecmp(name, "EUC-JP", 7) == 0 ||
+		rbpg_strncasecmp(name, "EUC-JIS-2004", 13) == 0 ||
+		rbpg_strncasecmp(name, "EUC-KR", 7) == 0 ||
+		rbpg_strncasecmp(name, "EUC-TW", 7) == 0 ||
+		rbpg_strncasecmp(name, "GB2312", 7) == 0 ||
+		rbpg_strncasecmp(name, "EUC-CN", 7) == 0) {
+		return;
+		}
+
+		/* Reject all other multibyte encodings (SJIS, SHIFT_JIS_2004, GBK, GB18030, BIG5, UHC, JOHAB, etc.) */
+		rb_raise(
+			rb_eEncodingError,
+			"Unsupported encoding '%s': multibyte encodings that may contain ASCII byte values in trailing bytes are not allowed for CopyRow",
+			name
+		);
+}
+
 
 /*
  * Ensures that the given string has enough capacity to take expand_len
@@ -212,10 +265,10 @@ pg_get_rb_encoding_as_pg_encoding( rb_encoding *enc )
  *
  */
 char *
-pg_rb_str_ensure_capa( VALUE str, long expand_len, char *curr_ptr, char **end_ptr )
+pg_rb_str_ensure_capa( VALUE str, size_t expand_len, char *curr_ptr, char **end_ptr )
 {
-	long curr_len = curr_ptr - RSTRING_PTR(str);
-	long curr_capa = rb_str_capacity( str );
+	size_t curr_len = curr_ptr - RSTRING_PTR(str);
+	size_t curr_capa = rb_str_capacity( str );
 	if( curr_capa < curr_len + expand_len ){
 		rb_str_set_len( str, curr_len );
 		rb_str_modify_expand( str, (curr_len + expand_len) * 2 - curr_capa );
@@ -384,14 +437,10 @@ Init_ysql_ext(void)
 	rb_define_const(rb_mPGconstants, "CONNECTION_SSL_STARTUP", INT2FIX(CONNECTION_SSL_STARTUP));
 	/* Internal state - PG.connect() needed. */
 	rb_define_const(rb_mPGconstants, "CONNECTION_NEEDED", INT2FIX(CONNECTION_NEEDED));
-#if PG_MAJORVERSION_NUM >= 10
-	/* Checking if session is read-write. Available since PostgreSQL-10. */
+	/* Checking if session is read-write. */
 	rb_define_const(rb_mPGconstants, "CONNECTION_CHECK_WRITABLE", INT2FIX(CONNECTION_CHECK_WRITABLE));
-#endif
-#if PG_MAJORVERSION_NUM >= 10
-	/* Consuming any extra messages. Available since PostgreSQL-10. */
+	/* Consuming any extra messages. */
 	rb_define_const(rb_mPGconstants, "CONNECTION_CONSUME", INT2FIX(CONNECTION_CONSUME));
-#endif
 #if PG_MAJORVERSION_NUM >= 12
 	/* Negotiating GSSAPI. Available since PostgreSQL-12. */
 	rb_define_const(rb_mPGconstants, "CONNECTION_GSS_STARTUP", INT2FIX(CONNECTION_GSS_STARTUP));
@@ -403,6 +452,10 @@ Init_ysql_ext(void)
 #if PG_MAJORVERSION_NUM >= 14
 	/* Checking if server is in standby mode. Available since PostgreSQL-14. */
 	rb_define_const(rb_mPGconstants, "CONNECTION_CHECK_STANDBY", INT2FIX(CONNECTION_CHECK_STANDBY));
+#endif
+#if PG_MAJORVERSION_NUM >= 17
+	/* Waiting for connection attempt to be started. Available since PostgreSQL-17. */
+	rb_define_const(rb_mPGconstants, "CONNECTION_ALLOCATED", INT2FIX(CONNECTION_ALLOCATED));
 #endif
 
 	/******     PG::Connection CLASS CONSTANTS: Nonblocking connection polling status     ******/
@@ -451,14 +504,12 @@ Init_ysql_ext(void)
 	rb_define_const(rb_mPGconstants, "PQERRORS_SQLSTATE", INT2FIX(PQERRORS_SQLSTATE));
 #endif
 
-#ifdef HAVE_PQRESULTVERBOSEERRORMESSAGE
 	/* See Connection#set_error_context_visibility */
 	rb_define_const(rb_mPGconstants, "PQSHOW_CONTEXT_NEVER", INT2FIX(PQSHOW_CONTEXT_NEVER));
 	/* See Connection#set_error_context_visibility */
 	rb_define_const(rb_mPGconstants, "PQSHOW_CONTEXT_ERRORS", INT2FIX(PQSHOW_CONTEXT_ERRORS));
 	/* See Connection#set_error_context_visibility */
 	rb_define_const(rb_mPGconstants, "PQSHOW_CONTEXT_ALWAYS", INT2FIX(PQSHOW_CONTEXT_ALWAYS));
-#endif
 
 	/******     PG::Connection CLASS CONSTANTS: Check Server Status ******/
 
@@ -506,8 +557,12 @@ Init_ysql_ext(void)
 	rb_define_const(rb_mPGconstants, "PGRES_COPY_BOTH", INT2FIX(PGRES_COPY_BOTH));
 	/* Result#result_status constant - Single tuple from larger resultset. */
 	rb_define_const(rb_mPGconstants, "PGRES_SINGLE_TUPLE", INT2FIX(PGRES_SINGLE_TUPLE));
+#ifdef LIBPQ_HAS_CHUNK_MODE
+	/* Result#result_status constant - tuple chunk from larger resultset. */
+	rb_define_const(rb_mPGconstants, "PGRES_TUPLES_CHUNK", INT2FIX(PGRES_TUPLES_CHUNK));
+#endif
 
-#ifdef HAVE_PQENTERPIPELINEMODE
+#ifdef LIBPQ_HAS_PIPELINING
 	/* Result#result_status constant - The PG::Result represents a synchronization point in pipeline mode, requested by Connection#pipeline_sync.
 	 *
 	 * This status occurs only when pipeline mode has been selected. */
@@ -530,20 +585,18 @@ Init_ysql_ext(void)
 	 */
 	rb_define_const(rb_mPGconstants, "PG_DIAG_SEVERITY", INT2FIX(PG_DIAG_SEVERITY));
 
-#ifdef PG_DIAG_SEVERITY_NONLOCALIZED
 	/* Result#result_error_field argument constant
 	 *
 	 * The severity; the field contents are ERROR, FATAL, or PANIC (in an error message), or WARNING, NOTICE, DEBUG, INFO, or LOG (in a notice message).
 	 * This is identical to the PG_DIAG_SEVERITY field except that the contents are never localized.
 	 *
-	 * Available since PostgreSQL-9.6
 	 */
 	rb_define_const(rb_mPGconstants, "PG_DIAG_SEVERITY_NONLOCALIZED", INT2FIX(PG_DIAG_SEVERITY_NONLOCALIZED));
-#endif
+
 	/* Result#result_error_field argument constant
 	 *
 	 * The SQLSTATE code for the error.
-	 * The SQLSTATE code identies the type of error that has occurred; it can be used by front-end applications to perform specific operations (such as error handling) in response to a particular database error.
+	 * The SQLSTATE code identifies the type of error that has occurred; it can be used by front-end applications to perform specific operations (such as error handling) in response to a particular database error.
 	 * For a list of the possible SQLSTATE codes, see Appendix A.
 	 * This field is not localizable, and is always present.
 	 */
@@ -639,7 +692,7 @@ Init_ysql_ext(void)
 	rb_define_const(rb_mPGconstants, "PG_DIAG_CONSTRAINT_NAME", INT2FIX(PG_DIAG_CONSTRAINT_NAME));
 #endif
 
-#ifdef HAVE_PQENTERPIPELINEMODE
+#ifdef LIBPQ_HAS_PIPELINING
 	/* Connection#pipeline_status constant
 	 *
 	 * The libpq connection is in pipeline mode.
@@ -667,6 +720,12 @@ Init_ysql_ext(void)
 	/* PostgreSQL compiled in default port */
 	rb_define_const(rb_mPGconstants, "DEF_PGPORT", INT2FIX(DEF_PGPORT));
 
+#ifdef PG_IS_BINARY_GEM
+	rb_define_const(rb_mPG, "IS_BINARY_GEM", Qtrue);
+#else
+	rb_define_const(rb_mPG, "IS_BINARY_GEM", Qfalse);
+#endif
+
 	/* Add the constants to the toplevel namespace */
 	rb_include_module( rb_mPG, rb_mPGconstants );
 
@@ -689,4 +748,5 @@ Init_ysql_ext(void)
 	init_pg_copycoder();
 	init_pg_recordcoder();
 	init_pg_tuple();
+	init_pg_cancon();
 }
