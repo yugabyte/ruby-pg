@@ -30,7 +30,8 @@ require_relative 'load_balance_service'
 class YSQL::Connection
 
 	# The order the options are passed to the ::connect method.
-	CONNECT_ARGUMENT_ORDER = %w[host port options tty dbname user password load_balance topology_keys yb_servers_refresh_interval fallback_to_topology_keys_only failed_host_reconnect_delay_secs].freeze
+	# The YB load-balance options are accepted only in a Hash or URL, not as positional arguments.
+	CONNECT_ARGUMENT_ORDER = %w[host port options tty dbname user password].freeze
 	private_constant :CONNECT_ARGUMENT_ORDER
 
 	### Quote a single +value+ for use in a connection-parameter string.
@@ -44,6 +45,10 @@ class YSQL::Connection
 	def self.connect_hash_to_string( hash )
 		hash.map { |k,v| "#{k}=#{quote_connstr(v)}" }.join( ' ' )
 	end
+
+	LB_OPTIONS = %i[load_balance topology_keys yb_servers_refresh_interval fallback_to_topology_keys_only failed_host_reconnect_delay_secs].freeze
+	LB_URL_OPTION_RE = /[?&](#{LB_OPTIONS.join('|')})=/.freeze
+	private_constant :LB_OPTIONS, :LB_URL_OPTION_RE
 
 	# Shareable program name for Ractor
 	PROGRAM_NAME = $PROGRAM_NAME.dup.freeze
@@ -69,18 +74,19 @@ class YSQL::Connection
 	def self.parse_connect_args_and_return_lb_props( *args )
 		hash_arg = args.last.is_a?( Hash ) ? args.pop.transform_keys(&:to_sym) : {}
 		iopts = {}
-		if not hash_arg.empty? and not hash_arg.key?(:port)
-			hash_arg[:port] = 5433
-		end
 
-		lb_props = {}
+		# nil unless load balancing is requested. LoadBalanceService keeps
+		# process-global state and isn't usable from a non-main Ractor, so it
+		# is only called when an LB option is present.
+		lb_props = nil
 		if args.length == 1
 			case args.first.to_s
 			when /=/, /:\/\//
 				# Option or URL string style
 				conn_string = args.first.to_s
-				# extract and parse lb properties from conn_string
-				conn_string, lb_props = YSQL::LoadBalanceService.parse_lb_args_from_url conn_string
+				if conn_string =~ LB_URL_OPTION_RE
+					conn_string, lb_props = YSQL::LoadBalanceService.parse_lb_args_from_url conn_string
+				end
 				iopts = YSQL::Connection.conninfo_parse(conn_string).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
 			else
 				# Positional parameters (only host given)
@@ -98,7 +104,15 @@ class YSQL::Connection
 			iopts.delete(:tty) # ignore obsolete tty parameter
 		end
 
-		lb_props = YSQL::LoadBalanceService.parse_connect_lb_args hash_arg unless hash_arg.empty?
+		# Default to the YSQL port only when no port was given at all; a port
+		# from the string or positional arguments must not be overridden.
+		if not hash_arg.empty? and not hash_arg.key?(:port) and not iopts.key?(:port)
+			hash_arg[:port] = 5433
+		end
+
+		if LB_OPTIONS.any? { |k| hash_arg.key?(k) }
+			lb_props = YSQL::LoadBalanceService.parse_connect_lb_args hash_arg
+		end
 
 		iopts.merge!( hash_arg )
 
@@ -348,17 +362,30 @@ class YSQL::Connection
 		end
 	end
 
+	YB_CONNDEFAULTS = YSQL.make_shareable([
+		{:keyword=>"load_balance", :label=>"YB-Load-Balance", :dispchar=>"", :dispsize=>5},
+		{:keyword=>"topology_keys", :label=>"YB-Topology-Keys", :dispchar=>"", :dispsize=>64},
+		{:keyword=>"yb_servers_refresh_interval", :label=>"YB-Refresh-Interval", :dispchar=>"", :dispsize=>3},
+		{:keyword=>"fallback_to_topology_keys_only", :label=>"YB-Fallback-To-Topology-Keys-Only", :dispchar=>"", :dispsize=>5},
+		{:keyword=>"failed_host_reconnect_delay_secs", :label=>"YB-Failed-Host-Reconnect-Delay", :dispchar=>"", :dispsize=>3},
+	])
+	private_constant :YB_CONNDEFAULTS
+
+	class << self
+		alias libpq_conndefaults conndefaults
+		private :libpq_conndefaults
+
+		### libpq's connection defaults plus the YB load-balance options, so that
+		### the class and instance methods agree.
+		def conndefaults
+			libpq_conndefaults + YB_CONNDEFAULTS.map(&:dup)
+		end
+	end
+
 	### Returns an array of Hashes with connection defaults. See ::conndefaults
 	### for details.
 	def conndefaults
-		original = self.class.conndefaults
-		original << {:keyword=>"load_balance", :label=>"YB-Load-Balance", :dispchar=>"", :dispsize=>5}
-		original << {:keyword=>"topology_keys", :label=>"YB-Topology-Keys", :dispchar=>"", :dispsize=>64}
-		original << {:keyword=>"yb_servers_refresh_interval", :label=>"YB-Refresh-Interval", :dispchar=>"", :dispsize=>3}
-		original << {:keyword=>"fallback_to_topology_keys_only", :label=>"YB-Fallback-To-Topology-Keys-Only", :dispchar=>"", :dispsize=>5}
-		original << {:keyword=>"failed_host_reconnect_delay_secs", :label=>"YB-Failed-Host-Reconnect-Delay", :dispchar=>"", :dispsize=>3}
-
-		original
+		return self.class.conndefaults
 	end
 
 	### Return the Postgres connection defaults structure as a Hash keyed by option
