@@ -225,7 +225,8 @@ else
 	# Try to use runtime path linker option, even if RbConfig doesn't know about it.
 	# The rpath option is usually set implicit by dir_config(), but so far not on MacOS-X.
 	# rpath is required on EDB darwin build since PostgreSQL-19.0.
-	if dlldir && RbConfig::CONFIG["RPATHFLAG"].to_s.empty? && /darwin/ =~ RUBY_PLATFORM
+	# YugabyteDB: also on Linux, where a Ruby with an empty RPATHFLAG would otherwise load the system libpq instead of the one pg_config points at.
+	if dlldir && RbConfig::CONFIG["RPATHFLAG"].to_s.empty? && /darwin|linux/ =~ RUBY_PLATFORM
 		append_ldflags "-Wl,-rpath,#{dlldir.quote}"
 	end
 
