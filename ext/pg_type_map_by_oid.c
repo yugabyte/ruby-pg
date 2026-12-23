@@ -190,11 +190,11 @@ static const rb_data_type_t pg_tmbo_type = {
 		pg_tmbo_mark,
 		RUBY_TYPED_DEFAULT_FREE,
 		pg_tmbo_memsize,
-		pg_compact_callback(pg_tmbo_compact),
+		pg_tmbo_compact,
 	},
 	&pg_typemap_type,
 	0,
-	RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED | PG_RUBY_TYPED_FROZEN_SHAREABLE,
+	RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED | RUBY_TYPED_FROZEN_SHAREABLE,
 };
 
 static VALUE
@@ -314,6 +314,8 @@ pg_tmbo_coders( VALUE self )
  * Threshold for doing Hash lookups versus creation of a dedicated PG::TypeMapByColumn.
  * The type map will do Hash lookups for each result value, if the number of rows
  * is below or equal +number+.
+ *
+ * Default is 10.
  *
  */
 static VALUE

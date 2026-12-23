@@ -30,7 +30,7 @@ describe 'Basic type mapping' do
 				res.values
 			ensure
 				conn&.finish
-			end.take
+			end.value
 
 			expect( vals ).to eq( [[ "2019-12-08 23:38:12.123", "t" ]] )
 		end
@@ -39,6 +39,7 @@ describe 'Basic type mapping' do
 			maps = YSQL::BasicTypeRegistry::CoderMapsBundle.new(@conn).freeze
 			tm = YSQL::BasicTypeMapForQueries.new(maps)
 			expect( tm[Integer] ).to be_kind_of(YSQL::TextEncoder::Integer)
+			expect( tm.coder_maps_bundle ).to eq(maps)
 		end
 
 		it "can be initialized with a custom type registry" do
@@ -54,7 +55,7 @@ describe 'Basic type mapping' do
 			args = []
 			pr = proc { |*a| args << a }
 			YSQL::BasicTypeMapForQueries.new(@conn, registry: regi, if_undefined: pr)
-			expect( args.first ).to eq( ["bool", 1] )
+			expect( args.first ).to eq( ["bool", 0] )
 		end
 
 		it "raises UndefinedEncoder for undefined types" do

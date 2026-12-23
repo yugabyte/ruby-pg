@@ -28,13 +28,11 @@
  *
  */
 
-#include "ruby/version.h"
 #include "pg.h"
 #include "pg_util.h"
 #ifdef HAVE_INTTYPES_H
 #include <inttypes.h>
 #endif
-#include <ctype.h>
 #include <time.h>
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -49,6 +47,8 @@ static ID s_id_utc;
 static ID s_id_getlocal;
 static ID s_id_BigDecimal;
 
+static VALUE s_Date;
+static VALUE s_Date_GREGORIAN; /* Date::GREGORIAN */
 static VALUE s_IPAddr;
 static VALUE s_vmasks4;
 static VALUE s_vmasks6;
@@ -103,7 +103,7 @@ pg_text_dec_string(t_pg_coder *conv, const char *val, int len, int tuple, int fi
 static VALUE
 pg_text_dec_integer(t_pg_coder *conv, const char *val, int len, int tuple, int field, int enc_idx)
 {
-	long i;
+	rb_len_t i;
 	int max_len;
 
 	if( sizeof(i) >= 8 && FIXNUM_MAX >= 1000000000000000000LL ){
@@ -163,6 +163,8 @@ pg_text_dec_integer(t_pg_coder *conv, const char *val, int len, int tuple, int f
  * This is a decoder class for conversion of PostgreSQL numeric types
  * to Ruby BigDecimal objects.
  *
+ * As soon as this class is used, it requires the 'bigdecimal' gem.
+ *
  */
 static VALUE
 pg_text_dec_numeric(t_pg_coder *conv, const char *val, int len, int tuple, int field, int enc_idx)
@@ -174,7 +176,7 @@ pg_text_dec_numeric(t_pg_coder *conv, const char *val, int len, int tuple, int f
 static VALUE
 init_pg_text_decoder_numeric(VALUE rb_mPG_TextDecoder)
 {
-	rb_require("bigdecimal");
+	rb_funcall(rb_mPG, rb_intern("require_bigdecimal_without_warning"), 0);
 	s_id_BigDecimal = rb_intern("BigDecimal");
 
 	/* dummy = rb_define_class_under( rb_mPG_TextDecoder, "Numeric", rb_cPG_SimpleDecoder ); */
@@ -415,6 +417,8 @@ pg_text_dec_array(t_pg_coder *conv, const char *c_pg_array_string, int array_str
 	VALUE ret;
 	t_pg_composite_coder *this = (t_pg_composite_coder *)conv;
 
+	pg_validate_safe_ascii_scanning_encoding(enc_idx);
+
 	/*
 	 * If the input string starts with dimension info, read and use that.
 	 * Otherwise, we require the input to be in curly-brace style, and we
@@ -577,7 +581,7 @@ pg_text_dec_from_base64(t_pg_coder *conv, const char *val, int len, int tuple, i
 	/* create a buffer of the expected decoded length */
 	VALUE out_value = rb_str_new(NULL, BASE64_DECODED_SIZE(len));
 
-	decoded_len = base64_decode( RSTRING_PTR(out_value), val, len );
+	decoded_len = rbpg_base64_decode( RSTRING_PTR(out_value), val, len );
 	rb_str_set_len(out_value, decoded_len);
 
 	/* Is it a pure String conversion? Then we can directly send out_value to the user. */
@@ -610,12 +614,31 @@ static int parse_year(const char **str) {
 	int i;
 	const char * p = *str;
 
-	for(i = 0; isdigit(*p) && i < 7; i++, p++) {
+	for(i = 0; rb_isdigit(*p) && i < 7; i++, p++) {
 		year = 10 * year + char_to_digit(*p);
 	}
 
 	*str = p;
 	return year;
+}
+
+/*
+ * Seconds since 1970-01-01 00:00:00 UTC in the proleptic Gregorian calendar, like timegm() but much faster on macOS.
+ * Days are counted per http://howardhinnant.github.io/date_algorithms.html#days_from_civil
+ */
+static int64_t seconds_since_epoch(int year, int mon, int day, int hour, int min, int sec)
+{
+	int64_t era, days;
+	int year_of_era, day_of_year, day_of_era;
+
+	year -= mon <= 2;
+	era = (year >= 0 ? year : year - 399) / 400;
+	year_of_era = (int)(year - era * 400);
+	day_of_year = (153 * (mon > 2 ? mon - 3 : mon + 9) + 2) / 5 + day - 1;
+	day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+	days = era * 146097 + day_of_era - 719468;
+
+	return days * 86400 + hour * 3600 + min * 60 + sec;
 }
 
 #define TZ_NEG 1
@@ -652,11 +675,11 @@ static VALUE pg_text_dec_timestamp(t_pg_coder *conv, const char *val, int len, i
 	year = parse_year(&str);
 
 	if ( year > 0
-		&& str[0] == '-' && isdigit(str[1]) && isdigit(str[2])
-		&& str[3] == '-' && isdigit(str[4]) && isdigit(str[5])
-		&& str[6] == ' ' && isdigit(str[7]) && isdigit(str[8])
-		&& str[9] == ':' && isdigit(str[10]) && isdigit(str[11])
-		&& str[12] == ':' && isdigit(str[13]) && isdigit(str[14])
+		&& str[0] == '-' && rb_isdigit(str[1]) && rb_isdigit(str[2])
+		&& str[3] == '-' && rb_isdigit(str[4]) && rb_isdigit(str[5])
+		&& str[6] == ' ' && rb_isdigit(str[7]) && rb_isdigit(str[8])
+		&& str[9] == ':' && rb_isdigit(str[10]) && rb_isdigit(str[11])
+		&& str[12] == ':' && rb_isdigit(str[13]) && rb_isdigit(str[14])
 	) {
 
 		mon = str2_to_int(str+1); str += 3;
@@ -665,7 +688,7 @@ static VALUE pg_text_dec_timestamp(t_pg_coder *conv, const char *val, int len, i
 		min = str2_to_int(str+1); str += 3;
 		sec = str2_to_int(str+1); str += 3;
 
-		if (str[0] == '.' && isdigit(str[1])) {
+		if (str[0] == '.' && rb_isdigit(str[1])) {
 			/* nano second part, up to 9 digits */
 			static const int coef[9] = {
 				100000000, 10000000, 1000000,
@@ -674,23 +697,23 @@ static VALUE pg_text_dec_timestamp(t_pg_coder *conv, const char *val, int len, i
 			int i;
 
 			str++;
-			for (i = 0; i < 9 && isdigit(*str); i++)
+			for (i = 0; i < 9 && rb_isdigit(*str); i++)
 			{
 				nsec += coef[i] * char_to_digit(*str++);
 			}
 			/* consume digits smaller than nsec */
-			while(isdigit(*str)) str++;
+			while(rb_isdigit(*str)) str++;
 		}
 
-		if ((str[0] == '+' || str[0] == '-') && isdigit(str[1]) && isdigit(str[2])) {
+		if ((str[0] == '+' || str[0] == '-') && rb_isdigit(str[1]) && rb_isdigit(str[2])) {
 			tz_given = str[0] == '-' ? TZ_NEG : TZ_POS;
 			tz_hour = str2_to_int(str+1); str += 3;
 
-			if (str[0] == ':' && isdigit(str[1]) && isdigit(str[2]))
+			if (str[0] == ':' && rb_isdigit(str[1]) && rb_isdigit(str[2]))
 			{
 				tz_min = str2_to_int(str+1); str += 3;
 			}
-			if (str[0] == ':' && isdigit(str[1]) && isdigit(str[2]))
+			if (str[0] == ':' && rb_isdigit(str[1]) && rb_isdigit(str[2]))
 			{
 				tz_sec = str2_to_int(str+1); str += 3;
 			}
@@ -705,71 +728,48 @@ static VALUE pg_text_dec_timestamp(t_pg_coder *conv, const char *val, int len, i
 			VALUE sec_value;
 			VALUE gmt_offset_value;
 			VALUE res;
-
-#if (RUBY_API_VERSION_MAJOR > 2 || (RUBY_API_VERSION_MAJOR == 2 && RUBY_API_VERSION_MINOR >= 3)) && defined(HAVE_TIMEGM)
-			/* Fast path for time conversion */
-			struct tm tm;
 			struct timespec ts;
-			tm.tm_year = year - 1900;
-			tm.tm_mon = mon - 1;
-			tm.tm_mday = day;
-			tm.tm_hour = hour;
-			tm.tm_min = min;
-			tm.tm_sec = sec;
-			tm.tm_isdst = -1;
+			int gmt_offset = tz_hour * 3600 + tz_min * 60 + tz_sec;
 
-			if (tz_given) {
-				/* with timezone */
-				time_t time = timegm(&tm);
-				if (time != -1){
-					int gmt_offset;
+			if (tz_given == TZ_NEG)
+			{
+				gmt_offset = - gmt_offset;
+			}
 
-					gmt_offset = tz_hour * 3600 + tz_min * 60 + tz_sec;
-					if (tz_given == TZ_NEG)
-					{
-						gmt_offset = - gmt_offset;
-					}
-					ts.tv_sec = time - gmt_offset;
-					ts.tv_nsec = nsec;
-					return rb_time_timespec_new(&ts, gmt_offset);
-				}
-			} else {
-				/* without timezone */
-				time_t time;
+			/* Fast path for time conversion */
+			ts.tv_nsec = nsec;
+			if (!tz_given && (conv->flags & PG_CODER_TIMESTAMP_DB_LOCAL)) {
+				/* without timezone, interpreted as local time */
+				struct tm tm;
+				tm.tm_year = year - 1900;
+				tm.tm_mon = mon - 1;
+				tm.tm_mday = day;
+				tm.tm_hour = hour;
+				tm.tm_min = min;
+				tm.tm_sec = sec;
+				tm.tm_isdst = -1;
 
-				if( conv->flags & PG_CODER_TIMESTAMP_DB_LOCAL ) {
-					time = mktime(&tm);
-				} else {
-					time = timegm(&tm);
-				}
-				if (time != -1){
-					ts.tv_sec = time;
-					ts.tv_nsec = nsec;
+				ts.tv_sec = mktime(&tm);
+				if (ts.tv_sec != -1) {
 					return rb_time_timespec_new(&ts, conv->flags & PG_CODER_TIMESTAMP_APP_LOCAL ? INT_MAX : INT_MAX-1);
 				}
+			} else {
+				/* with timezone, or without timezone interpreted as UTC */
+				int64_t time = seconds_since_epoch(year, mon, day, hour, min, sec) - gmt_offset;
+				ts.tv_sec = (time_t)time;
+				if (ts.tv_sec == time) {
+					return rb_time_timespec_new(&ts, tz_given ? gmt_offset : conv->flags & PG_CODER_TIMESTAMP_APP_LOCAL ? INT_MAX : INT_MAX-1);
+				}
 			}
-			/* Some libc implementations fail to convert certain values,
+			/* mktime() fails on some values with some libc implementations,
+			* and a 32 bit time_t can't hold every PostgreSQL timestamp,
 			* so that we fall through to the slow path.
 			*/
-#endif
-			if (nsec) {
-				int sec_numerator = sec * 1000000 + nsec / 1000;
-				int sec_denominator = 1000000;
-				sec_value = rb_funcall(Qnil, s_id_Rational, 2,
-						INT2NUM(sec_numerator), INT2NUM(sec_denominator));
-			} else {
-				sec_value = INT2NUM(sec);
-			}
+			sec_value = rb_funcall(Qnil, s_id_Rational, 2,
+					LL2NUM((long long)sec * 1000000000 + nsec), INT2NUM(1000000000));
 
 			if (tz_given) {
 				/* with timezone */
-				int gmt_offset;
-
-				gmt_offset = tz_hour * 3600 + tz_min * 60 + tz_sec;
-				if (tz_given == TZ_NEG)
-				{
-					gmt_offset = - gmt_offset;
-				}
 				gmt_offset_value = INT2NUM(gmt_offset);
 			} else {
 				/* without timezone */
@@ -811,6 +811,7 @@ static VALUE pg_text_dec_timestamp(t_pg_coder *conv, const char *val, int len, i
  * This is a decoder class for conversion of PostgreSQL inet type
  * to Ruby IPAddr values.
  *
+ * As soon as this class is used, it requires the ruby standard library 'ipaddr'.
  */
 static VALUE
 pg_text_dec_inet(t_pg_coder *conv, const char *val, int len, int tuple, int field, int enc_idx)
@@ -824,7 +825,7 @@ pg_text_dec_inet(t_pg_coder *conv, const char *val, int len, int tuple, int fiel
 	VALUE vmasks;
 	char dst[16];
 	char buf[64];
-	int af = strchr(val, '.') ? AF_INET : AF_INET6;
+	int af = strchr(val, ':') ? AF_INET6 : AF_INET;
 	int mask = -1;
 
 	if (len >= 64) {
@@ -934,13 +935,58 @@ pg_text_dec_inet(t_pg_coder *conv, const char *val, int len, int tuple, int fiel
 	return ip;
 }
 
+/*
+ * Document-class: PG::TextDecoder::Date < PG::SimpleDecoder
+ *
+ * This is a decoder class for conversion of PostgreSQL date type to Ruby Date values.
+ *
+ * Dates are expected in ISO format (+YYYY-MM-DD+), which is PostgreSQL's default DateStyle.
+ * Other formats, BC dates, years beyond 9999 and the special values +infinity+ and +-infinity+
+ * are returned as String.
+ *
+ * As soon as this class is used, it requires the ruby standard library 'date'.
+ */
+static VALUE
+pg_text_dec_date(t_pg_coder *conv, const char *val, int len, int tuple, int field, int enc_idx)
+{
+	if (len == 10
+		&& rb_isdigit(val[0]) && rb_isdigit(val[1]) && rb_isdigit(val[2]) && rb_isdigit(val[3])
+		&& val[4] == '-' && rb_isdigit(val[5]) && rb_isdigit(val[6])
+		&& val[7] == '-' && rb_isdigit(val[8]) && rb_isdigit(val[9])
+	) {
+		int year = str2_to_int(val) * 100 + str2_to_int(val + 2);
+		int mon = str2_to_int(val + 5);
+		int day = str2_to_int(val + 8);
+
+		return rb_funcall(s_Date, s_id_new, 4, INT2NUM(year), INT2NUM(mon), INT2NUM(day), s_Date_GREGORIAN);
+	}
+
+	return pg_text_dec_string(conv, val, len, tuple, field, enc_idx);
+}
+
+/* called per autoload when TextDecoder::Date is used */
+static VALUE
+init_pg_text_decoder_date(VALUE rb_mPG_TextDecoder)
+{
+	rb_require("date");
+	rb_gc_register_address(&s_Date);
+	rb_gc_register_address(&s_Date_GREGORIAN);
+	s_Date = rb_const_get(rb_cObject, rb_intern("Date"));
+	s_Date_GREGORIAN = rb_const_get(s_Date, rb_intern("GREGORIAN"));
+
+	/* dummy = rb_define_class_under( rb_mPG_TextDecoder, "Date", rb_cPG_SimpleDecoder ); */
+	pg_define_coder( "Date", pg_text_dec_date, rb_cPG_SimpleDecoder, rb_mPG_TextDecoder );
+
+	return Qnil;
+}
+
 /* called per autoload when TextDecoder::Inet is used */
 static VALUE
 init_pg_text_decoder_inet(VALUE rb_mPG_TextDecoder)
 {
 	rb_require("ipaddr");
+	rb_gc_register_address(&s_IPAddr);
 	s_IPAddr = rb_funcall(rb_cObject, rb_intern("const_get"), 1, rb_str_new2("IPAddr"));
-	rb_global_variable(&s_IPAddr);
 	s_ivar_family = rb_intern("@family");
 	s_ivar_addr = rb_intern("@addr");
 	s_ivar_mask_addr = rb_intern("@mask_addr");
@@ -950,10 +996,10 @@ init_pg_text_decoder_inet(VALUE rb_mPG_TextDecoder)
 
 	use_ipaddr_alloc = RTEST(rb_eval_string("IPAddr.new.instance_variables.sort == [:@addr, :@family, :@mask_addr]"));
 
+	rb_gc_register_address(&s_vmasks4);
+	rb_gc_register_address(&s_vmasks6);
 	s_vmasks4 = rb_eval_string("a = [0]*33; a[0] = 0; a[32] = 0xffffffff; 31.downto(1){|i| a[i] = a[i+1] - (1 << (31 - i))}; a.freeze");
-	rb_global_variable(&s_vmasks4);
 	s_vmasks6 = rb_eval_string("a = [0]*129; a[0] = 0; a[128] = 0xffffffffffffffffffffffffffffffff; 127.downto(1){|i| a[i] = a[i+1] - (1 << (127 - i))}; a.freeze");
-	rb_global_variable(&s_vmasks6);
 
 	/* dummy = rb_define_class_under( rb_mPG_TextDecoder, "Inet", rb_cPG_SimpleDecoder ); */
 	pg_define_coder( "Inet", pg_text_dec_inet, rb_cPG_SimpleDecoder, rb_mPG_TextDecoder);
@@ -970,15 +1016,16 @@ init_pg_text_decoder(void)
 	s_id_utc = rb_intern("utc");
 	s_id_getlocal = rb_intern("getlocal");
 
+	rb_gc_register_address(&s_nan);
+	rb_gc_register_address(&s_pos_inf);
+	rb_gc_register_address(&s_neg_inf);
 	s_nan = rb_eval_string("0.0/0.0");
-	rb_global_variable(&s_nan);
 	s_pos_inf = rb_eval_string("1.0/0.0");
-	rb_global_variable(&s_pos_inf);
 	s_neg_inf = rb_eval_string("-1.0/0.0");
-	rb_global_variable(&s_neg_inf);
 
 	/* This module encapsulates all decoder classes with text input format */
 	rb_mPG_TextDecoder = rb_define_module_under( rb_mPG, "TextDecoder" );
+	rb_define_private_method(rb_singleton_class(rb_mPG_TextDecoder), "init_date", init_pg_text_decoder_date, 0);
 	rb_define_private_method(rb_singleton_class(rb_mPG_TextDecoder), "init_inet", init_pg_text_decoder_inet, 0);
 	rb_define_private_method(rb_singleton_class(rb_mPG_TextDecoder), "init_numeric", init_pg_text_decoder_numeric, 0);
 

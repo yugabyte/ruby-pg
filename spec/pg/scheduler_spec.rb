@@ -47,41 +47,65 @@ context "with a Fiber scheduler", :scheduler do
 		end
 	end
 
-	it "connects several times concurrently" do
-		run_with_scheduler do
-			q = Queue.new
-			3.times do
-				Fiber.schedule do
-					conn = YSQL.connect(@conninfo_gate)
-					conn.finish
-					q << true
+	context :connect do
+		it "connects several times concurrently" do
+			run_with_scheduler do
+				q = Queue.new
+				3.times do
+					Fiber.schedule do
+						conn = YSQL.connect(@conninfo_gate)
+						conn.finish
+						q << true
+					end
+				end.times do
+					q.pop
 				end
-			end.times do
-				q.pop
 			end
 		end
-	end
 
-	it "connects using without host but envirinment variables", :postgresql_12, :unix_socket do
-		run_with_scheduler do
-			vars = YSQL::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
+		it "connects with environment variables", :postgresql_12, :unix_socket do
+			skip "requires ruby-3.2" if RUBY_VERSION < "3.2"
+			run_with_scheduler do
+				vars = YSQL::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
 
-			tmpconn = with_env_vars(PGHOST: "scheduler-localhost", PGPORT: vars[:port], PGDATABASE: vars[:dbname], PGSSLMODE: vars[:sslmode]) do
-				YSQL.connect
+				tmpconn = with_env_vars(PGHOST: "scheduler-localhost", PGPORT: vars[:port], PGDATABASE: vars[:dbname], PGSSLMODE: vars[:sslmode]) do
+					YSQL.connect
+				end
+				expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
+				expect( tmpconn.host ).to eq( "scheduler-localhost" )
+				tmpconn.finish
 			end
-			expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
-			expect( tmpconn.host ).to eq( "scheduler-localhost" )
-			tmpconn.finish
 		end
-	end
 
-	it "can connect with DNS lookup", :scheduler_address_resolve do
-		run_with_scheduler do
-			conninfo = @conninfo_gate.gsub(/(^| )host=\w+/, " host=scheduler-localhost")
-			conn = YSQL.connect(conninfo)
-			opt = conn.conninfo.find { |info| info[:keyword] == 'host' }
-			expect( opt[:val] ).to start_with( 'scheduler-localhost' )
-			conn.finish
+		[
+			[{PGSERVICE: "mydb"}, {}],
+			[{PGHOTS: "ignored", PGPORT: "12345"}, { service: 'mydb', host: "scheduler-localhost" }],
+		].each do |env_hash, conn_hash|
+			it "connects with #{env_hash.merge(conn_hash)}", :scheduler do
+				run_with_scheduler do
+					vars = YSQL::Connection.conninfo_parse(@conninfo_gate).each_with_object({}){|h, o| o[h[:keyword].to_sym] = h[:val] if h[:val] }
+
+					serfile = $pg_server.test_dir + "pg_service.conf"
+					ser_hash = { host: "scheduler-localhost", port: vars[:port], dbname: vars[:dbname], sslmode: vars[:sslmode] }.compact
+					File.write(serfile, "[mydb]\n#{ser_hash.map{|k,v| "#{k}=#{v}" }.join("\n") }")
+					tmpconn = with_env_vars(**env_hash, PGSERVICEFILE: serfile) do
+						YSQL.connect port: vars[:port], **conn_hash
+					end
+					expect( tmpconn.status ).to eq(YSQL::CONNECTION_OK )
+					expect( tmpconn.host ).to eq( "scheduler-localhost" )
+					tmpconn.finish
+				end
+			end
+		end
+
+		it "can connect with DNS lookup", :scheduler do
+			run_with_scheduler do
+				conninfo = @conninfo_gate.gsub(/(^| )host=\w+/, " host=scheduler-localhost")
+				conn = YSQL.connect(conninfo)
+				opt = conn.conninfo.find { |info| info[:keyword] == 'host' }
+				expect( opt[:val] ).to start_with( 'scheduler-localhost' )
+				conn.finish
+			end
 		end
 	end
 
@@ -246,7 +270,7 @@ context "with a Fiber scheduler", :scheduler do
 		end
 	end
 
-	it "can encrypt_password", :postgresql_10 do
+	it "can encrypt_password" do
 		run_with_scheduler do |conn|
 			res = conn.encrypt_password "passw", "myuser"
 			expect( res ).to  match( /\S+/ )
@@ -263,12 +287,20 @@ context "with a Fiber scheduler", :scheduler do
 			expect( ping ).to eq(YSQL::PQPING_OK )
 		end
 	end
-end
 
-# Do not wait for threads doing blocking calls at the process shutdown.
-# Instead exit immediately after printing the rspec report, if we know there are pending IO calls, which do not react on ruby interrupts.
-END{
-	if $scheduler_timeout
-		exit!(1)
+	it "can send a pipeline_sync message", :postgresql_14 do
+		run_with_scheduler(99) do |conn|
+			conn.enter_pipeline_mode
+			1000.times do |idx|
+				# This doesn't fail on sync_pipeline_sync, since PQpipelineSync() tries to flush, but doesn't wait for writablility.
+				conn.pipeline_sync
+			end
+			1000.times do
+				expect( conn.get_result.result_status ).to eq(YSQL::PGRES_PIPELINE_SYNC )
+			end
+			expect( conn.get_result ).to be_nil
+			expect( conn.get_result ).to be_nil
+			conn.exit_pipeline_mode
+		end
 	end
-}
+end
