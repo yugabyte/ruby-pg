@@ -53,13 +53,22 @@ class YSQL::BasicTypeMapForQueries < YSQL::TypeMapByClass
 		@coder_maps = build_coder_maps(connection_or_coder_maps, registry: registry)
 		@array_encoders_by_klass = array_encoders_by_klass
 		@encode_array_as = :array
-		@if_undefined = if_undefined || method(:raise_undefined_type).to_proc
+		@if_undefined = if_undefined || UndefinedDefault
 		init_encoders
 	end
 
-	private def raise_undefined_type(oid_name, format)
-		raise UndefinedEncoder, "no encoder defined for type #{oid_name.inspect} format #{format}"
+	# Returns the PG::BasicTypeRegistry::CoderMapsBundle used to translate encoders to OIDs.
+	def coder_maps_bundle
+		@coder_maps
 	end
+
+	class UndefinedDefault
+		def self.call(oid_name, format)
+			raise UndefinedEncoder, "no encoder defined for type #{oid_name.inspect} format #{format}"
+		end
+	end
+
+	private_constant :UndefinedDefault
 
 	# Change the mechanism that is used to encode ruby array values
 	#
@@ -167,19 +176,20 @@ class YSQL::BasicTypeMapForQueries < YSQL::TypeMapByClass
 	end
 
 	begin
-		require "bigdecimal"
+		YSQL.require_bigdecimal_without_warning
 		has_bigdecimal = true
 	rescue LoadError
 	end
 
 	DEFAULT_TYPE_MAP = YSQL.make_shareable({
-		TrueClass => [1, 'bool', 'bool'],
-		FalseClass => [1, 'bool', 'bool'],
+		TrueClass => [0, 'bool', 'bool'],
+		FalseClass => [0, 'bool', 'bool'],
 		# We use text format and no type OID for numbers, because setting the OID can lead
 		# to unnecessary type conversions on server side.
 		Integer => [0, 'int8'],
 		Float => [0, 'float8'],
 		Time => [0, 'timestamptz'],
+		Date => [0, 'date'],
 		# We use text format and no type OID for IPAddr, because setting the OID can lead
 		# to unnecessary inet/cidr conversions on the server side.
 		IPAddr => [0, 'inet'],
@@ -196,6 +206,7 @@ class YSQL::BasicTypeMapForQueries < YSQL::TypeMapByClass
 		String => [0, '_text'],
 		Float => [0, '_float8'],
 		Time => [0, '_timestamptz'],
+		Date => [0, '_date'],
 		IPAddr => [0, '_inet'],
 	}.merge(has_bigdecimal ? {BigDecimal => [0, '_numeric']} : {}))
 	private_constant :DEFAULT_ARRAY_TYPE_MAP

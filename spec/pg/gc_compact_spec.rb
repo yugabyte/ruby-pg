@@ -4,7 +4,7 @@
 # Tests to verify correct implementation of compaction callbacks in rb_data_type_t definitions.
 #
 # Compaction callbacks update moved VALUEs.
-# In ruby-2.7 they are invoked only while GC.compact or GC.verify_compaction_references.
+# In ruby-2.7+ they are invoked only while GC.compact or GC.verify_compaction_references.
 # Ruby constants are usually moved, but local variables are not.
 #
 # Effectiveness of the tests below should be verified by commenting the compact callback out like so:
@@ -15,7 +15,7 @@
 #       pg_tmbo_mark,
 #       RUBY_TYPED_DEFAULT_FREE,
 #       pg_tmbo_memsize,
-#   //    pg_compact_callback(pg_tmbo_compact),
+#   //    pg_tmbo_compact,
 #     },
 #
 # This should result in a segmentation fault aborting the whole process.
@@ -42,6 +42,12 @@ describe "GC.compact", if: GC.respond_to?(:compact) do
 
 		CONN2 = YSQL.connect(@conninfo)
 		CONN2.type_map_for_results = YSQL::BasicTypeMapForResults.new(CONN2)
+		NOTI3 = []
+		CONN3 = YSQL.connect(@conninfo)
+		CONN3.set_notice_receiver { |res| NOTI3 << res.error_message }
+		NOTI4 = []
+		CONN4 = YSQL.connect(@conninfo)
+		CONN4.set_notice_processor { |res| NOTI4 << res }
 
 		RES1 = CONN2.exec("SELECT 234")
 
@@ -50,6 +56,12 @@ describe "GC.compact", if: GC.respond_to?(:compact) do
 		TM3 = YSQL::TypeMapByClass.new
 		CPYENC = YSQL::TextEncoder::CopyRow.new type_map: TM3
 		RECENC = YSQL::TextEncoder::Record.new type_map: TM3
+
+		if defined?(YSQL::CancelConnection)
+			CANCON = YSQL::CancelConnection.new(CONN2)
+			CANCON.start
+			CANCON.socket_io
+		end
 
 		begin
 			# Use GC.verify_compaction_references instead of GC.compact .
@@ -85,6 +97,16 @@ describe "GC.compact", if: GC.respond_to?(:compact) do
 		expect( TMBC.coders[0] ).to be_kind_of(YSQL::TextDecoder::Float)
 	end
 
+	it "should compact PG::Connection with set_notice_receiver" do
+		CONN3.exec("DO $$ BEGIN RAISE NOTICE 'hello'; END $$;")
+		expect( ["NOTICE:  hello\n"] ).to eq( NOTI3 )
+	end
+
+	it "should compact PG::Connection with set_notice_processor" do
+		CONN4.exec("DO $$ BEGIN RAISE NOTICE 'hello'; END $$;")
+		expect( ["NOTICE:  hello\n"] ).to eq( NOTI4 )
+	end
+
 	it "should compact PG::Result" do
 		expect( RES1.getvalue(0,0) ).to eq( 234 )
 	end
@@ -101,7 +123,13 @@ describe "GC.compact", if: GC.respond_to?(:compact) do
 		expect( RECENC.encode([34]) ).to eq( '("34")' )
 	end
 
+	it "should compact PG::CancelConnection", :postgresql_17 do
+		expect( CANCON.socket_io ).to be_kind_of( IO )
+	end
+
 	after :all do
 		CONN2.close
+		CONN3.close
+		CONN4.close
 	end
 end

@@ -22,3 +22,5 @@
 /lib/ysql/postgresql_lib_path.rb
 /.idea/
 .irb_history
+/test_trace.out
+/translation/po/en.pot
