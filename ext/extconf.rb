@@ -293,10 +293,10 @@ Unable to find PostgreSQL client library.
 
 #{install_text}
 or try again with:
-  gem install pg -- --with-pg-config=/path/to/pg_config
+  gem install yugabytedb-ysql -- --with-pg-config=/path/to/pg_config
 
 or set library paths manually with:
-  gem install pg -- --with-pg-include=/path/to/libpq-fe.h/ --with-pg-lib=/path/to/libpq.so/
+  gem install yugabytedb-ysql -- --with-pg-include=/path/to/libpq-fe.h/ --with-pg-lib=/path/to/libpq.so/
 
 EOT
 	raise

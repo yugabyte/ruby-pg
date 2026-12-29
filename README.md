@@ -117,7 +117,7 @@ A small example usage:
 ```ruby
   #!/usr/bin/env ruby
 
-require 'pg'
+require 'ysql'
 
 # Output a table of current connections to the DB
 conn = YSQL.connect(dbname: 'sales')
@@ -152,7 +152,7 @@ See the PG::Connection class for query methods and the PG::Result class for info
 
 Install via RubyGems:
 
-    gem install pg
+    gem install yugabytedb-ysql
 
 This installs the binary gem, specific to the running platform by default.
 
@@ -169,13 +169,13 @@ There is one use case the binary gems don't support: Retrieval of connection [op
 
 The source gem can be forced by:
 
-    gem uninstall pg --all
-    gem install pg --platform ruby
+    gem uninstall yugabytedb-ysql --all
+    gem install yugabytedb-ysql --platform ruby
 
 You may need to specify the path to the 'pg_config' program installed with
 Postgres:
 
-    gem install pg -- --with-pg-config=<path to pg_config>
+    gem install yugabytedb-ysql -- --with-pg-config=<path to pg_config>
 
 If you're installing via Bundler, you can provide compile hints like so:
 
@@ -198,7 +198,7 @@ A re-run of `bundle package` is also necessary after `bundle update`, in order t
 If the binary gems don't work for some reason, it's easy to force the usage of the source gem in the Gemfile:
 
 ```
-gem "pg", force_ruby_platform: true
+gem "yugabytedb-ysql", force_ruby_platform: true
 ```
 
 ### More
@@ -224,7 +224,7 @@ As a result of this policy, you can (and should) specify a dependency on this ge
 For example:
 
 ```ruby
-  spec.add_dependency 'pg', '~> 1.0'
+  spec.add_dependency 'yugabytedb-ysql', '~> 1.0'
 ```
 
 
