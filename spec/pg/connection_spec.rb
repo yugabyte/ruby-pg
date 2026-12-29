@@ -317,6 +317,87 @@ describe YSQL::Connection do
 		end
 	end
 
+	# Regression specs for the fork's load-balance argument handling. None of
+	# them needs a reachable server: connects go to @port_down and are expected
+	# to fail with ConnectionBad.
+	describe "YSQL::Connection load-balance argument handling" do
+		def expect_no_load_balance_service_calls
+			%i[parse_connect_lb_args parse_lb_args_from_url connect_to_lb_hosts].each do |m|
+				expect( YSQL::LoadBalanceService ).not_to receive( m )
+			end
+		end
+
+		it "doesn't call LoadBalanceService without a load-balance option (RPG-11)" do
+			expect_no_load_balance_service_calls
+
+			_, lb_props = described_class.parse_connect_args_and_return_lb_props( dbname: "x" )
+			expect( lb_props ).to be_nil
+			_, lb_props = described_class.parse_connect_args_and_return_lb_props( "postgresql://localhost:5432/x?sslmode=disable" )
+			expect( lb_props ).to be_nil
+
+			expect {
+				described_class.connect( host: "localhost", port: @port_down, dbname: "x" )
+			}.to raise_error( YSQL::ConnectionBad )
+			expect {
+				described_class.connect( "localhost", @port_down, nil, nil, "x" )
+			}.to raise_error( YSQL::ConnectionBad )
+			with_env_vars( PGHOST: "localhost", PGPORT: @port_down.to_s, PGDATABASE: "x" ) do
+				expect { described_class.connect }.to raise_error( YSQL::ConnectionBad )
+			end
+		end
+
+		it "still parses load-balance options from a Hash and a URL" do
+			conn_info, lb_props = described_class.parse_connect_args_and_return_lb_props( host: "h", load_balance: "true" )
+			expect( lb_props.lb_value ).to eq( "true" )
+			expect( conn_info ).not_to match( /load_balance/ )
+
+			conn_info, lb_props = described_class.parse_connect_args_and_return_lb_props( "postgresql://h:5433/d?load_balance=true" )
+			expect( lb_props.lb_value ).to eq( "true" )
+			expect( conn_info ).not_to match( /load_balance/ )
+		end
+
+		it "keeps a URL port when a Hash without :port is also given (RPG-13)" do
+			string = described_class.parse_connect_args( "postgresql://h:5432/d", dbname: "other" )
+			expect( string ).to match( %r{(^|\s)port='5432'} )
+			expect( string ).not_to match( /5433/ )
+			expect( string ).to match( %r{(^|\s)dbname='other'} )
+		end
+
+		it "keeps a positional port when a Hash without :port is also given (RPG-13)" do
+			string = described_class.parse_connect_args( "h", 5432, nil, nil, "d", user: "u" )
+			expect( string ).to match( %r{(^|\s)port='5432'} )
+			expect( string ).not_to match( /5433/ )
+		end
+
+		it "defaults to port 5433 when no port is given anywhere" do
+			string = described_class.parse_connect_args( host: "h", dbname: "d" )
+			expect( string ).to match( %r{(^|\s)port='5433'} )
+		end
+
+		it "reports the load-balance options from both conndefaults methods (RPG-14)" do
+			yb_keys = %w[load_balance topology_keys yb_servers_refresh_interval
+				fallback_to_topology_keys_only failed_host_reconnect_delay_secs]
+
+			class_keys = described_class.conndefaults.map { |h| h[:keyword] }
+			expect( class_keys ).to include( *yb_keys )
+			expect( yb_keys.map { |k| class_keys.count(k) } ).to all( eq 1 )
+			expect( @conn.conndefaults ).to eq( described_class.conndefaults )
+		end
+
+		it "connects without load-balance options from a non-main Ractor (RPG-09)", :ractor do
+			# Load-balanced connects are still main-Ractor only: LoadBalanceService
+			# keeps process-global state. This pins that plain connects stay out of it.
+			result = Ractor.new( @port_down ) do |port|
+				YSQL.connect( host: "localhost", port: port, dbname: "x" )
+				:connected
+			rescue YSQL::ConnectionBad
+				:connection_bad
+			end.value
+
+			expect( result ).to eq( :connection_bad )
+		end
+	end
+
 	context "connect" do
 		it "successfully with connection string" do
 			tmpconn = described_class.connect( @conninfo )
