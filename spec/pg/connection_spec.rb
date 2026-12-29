@@ -119,7 +119,7 @@ describe YSQL::Connection do
 		end
 	end
 
-	describe "PG::Connection#conninfo_parse" do
+	describe "YSQL::Connection#conninfo_parse" do
 		it "encode and decode Hash to connection string to Hash" do
 			hash = {
 				:host => 'pgsql.example.com',
@@ -166,7 +166,7 @@ describe YSQL::Connection do
 		end
 	end
 
-	describe "PG::Connection#parse_connect_args" do
+	describe "YSQL::Connection#parse_connect_args" do
 		it "shouldn't resolve absolute path in connection option string" do
 			optstring = described_class.parse_connect_args(
 				:host => '/var/socket'
@@ -1215,7 +1215,7 @@ describe YSQL::Connection do
 			end
 		end
 
-		it "rolls back a transaction if a PG::RollbackTransaction exception is raised" do
+		it "rolls back a transaction if a YSQL::RollbackTransaction exception is raised" do
 			# abort the per-example transaction so we can test our own
 			@conn.exec( 'ROLLBACK' )
 			@conn.exec( "CREATE TABLE pie ( flavor TEXT )" )
@@ -3321,7 +3321,7 @@ describe YSQL::Connection do
 			end
 		end
 
-		describe "PG::TypeMapByClass type map" do
+		describe "YSQL::TypeMapByClass type map" do
 			before do
 				@conn2 = YSQL.connect(@conninfo)
 				@conn2.type_map_for_queries = YSQL::BasicTypeMapForQueries.new(@conn2)
