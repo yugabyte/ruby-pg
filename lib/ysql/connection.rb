@@ -47,6 +47,7 @@ class YSQL::Connection
 	end
 
 	LB_OPTIONS = %i[load_balance topology_keys yb_servers_refresh_interval fallback_to_topology_keys_only failed_host_reconnect_delay_secs].freeze
+	# Matches literal option names only; a URL-encoded name such as load%5Fbalance is not seen as an LB option.
 	LB_URL_OPTION_RE = /[?&](#{LB_OPTIONS.join('|')})=/.freeze
 	private_constant :LB_OPTIONS, :LB_URL_OPTION_RE
 
