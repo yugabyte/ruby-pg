@@ -18,10 +18,10 @@ RDBMS](http://www.postgresql.org/)へのRubyのインターフェースです。
 ```ruby
   #!/usr/bin/env ruby
 
-  require 'pg'
+  require 'ysql'
 
   # データベースへの現在の接続を表に出力します
-  conn = PG.connect( dbname: 'sales' )
+  conn = YSQL.connect( dbname: 'sales' )
   conn.exec( "SELECT * FROM pg_stat_activity" ) do |result|
     puts "     PID | User             | Query"
     result.each do |row|
@@ -54,7 +54,7 @@ Actionsのビルド状況](https://github.com/ged/ruby-pg/actions/workflows/sour
 
 RubyGemsを経由してインストールするには以下とします。
 
-    gem install pg
+    gem install yugabytedb-ysql
 
 こうするとバイナリgem、とりわけ実行しているプラットフォームに固有のものが既定でインストールされます。
 
@@ -75,12 +75,12 @@ Linuxで走りますが、`gcompat`パッケージが要求されます。一方
 
 ソースgemは次のように強制できます。
 
-    gem uninstall pg --all
-    gem install pg --platform ruby
+    gem uninstall yugabytedb-ysql --all
+    gem install yugabytedb-ysql --platform ruby
 
 Postgresと一緒にインストールされた'pg_config'プログラムへのパスを指定する必要があるかもしれません。
 
-    gem install pg -- --with-pg-config=<path to pg_config>
+    gem install yugabytedb-ysql -- --with-pg-config=<path to pg_config>
 
 Bundlerを介してインストールした場合は次のようにコンパイルのためのヒントを与えられます。
 
@@ -104,7 +104,7 @@ update`後にも必須であり、これはすべてのプラットフォーム�
 バイナリgemが何らかの理由で動作しないなら、Gemfileでソースgemの利用を簡単に強制できます。
 
 ```
-gem "pg", force_ruby_platform: true
+gem "yugabytedb-ysql", force_ruby_platform: true
 ```
 
 ### その他
@@ -126,7 +126,7 @@ README-Windows.rdoc を参照してください。
 例えば次の通りです。
 
 ```ruby
-  spec.add_dependency 'pg', '~> 1.0'
+  spec.add_dependency 'yugabytedb-ysql', '~> 1.0'
 ```
 
 
@@ -138,12 +138,12 @@ Pgでは任意でRubyと素のCコードにある結果の値や問い合わせ�
 
 とても基本的な型変換は次のようにできます。
 ```ruby
-    conn.type_map_for_results = PG::BasicTypeMapForResults.new conn
+    conn.type_map_for_results = YSQL::BasicTypeMapForResults.new conn
     # ……これは結果の値の対応付けに作用します。
     conn.exec("select 1, now(), '{2,3}'::int[]").values
         # => [[1, 2014-09-21 20:51:56 +0200, [2, 3]]]
 
-    conn.type_map_for_queries = PG::BasicTypeMapForQueries.new conn
+    conn.type_map_for_queries = YSQL::BasicTypeMapForQueries.new conn
     # ……そしてこれは引数値の対応付けのためのものです。
     conn.exec_params("SELECT $1::text, $2::text, $3::text", [1, 1.23, [2,3]]).values
         # => [["1", "1.2300000000000000E+00", "{2,3}"]]
