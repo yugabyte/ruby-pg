@@ -55,18 +55,18 @@ module YSQL
         require 'ysql_ext'
       rescue LoadError => error2
         msg = <<~EOT
-          pg's C extension failed to load:
+          yugabytedb-ysql's C extension failed to load:
             #{error1}
             #{error2}
         EOT
         if msg =~ /GLIBC/
           msg += <<~EOT
 
-            The GLIBC version of this system seems too old. Please use the source version of pg:
-                gem uninstall pg --all
-                gem install pg --platform ruby
+            The GLIBC version of this system seems too old. Please use the source version of yugabytedb-ysql:
+                gem uninstall yugabytedb-ysql --all
+                gem install yugabytedb-ysql --platform ruby
             or in your Gemfile:
-                gem "pg", force_ruby_platform: true
+                gem "yugabytedb-ysql", force_ruby_platform: true
             See also: https://deveiate.org/code/pg/README_md.html#label-Source+gem
           EOT
         end
